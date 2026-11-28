@@ -1,5 +1,7 @@
 import { COOK_TIME_MS, RECIPES, recipeById, type CookingSave, type Recipe } from './Cooking.js';
 
+const recipeImagePath = (recipe: Recipe) => `./assets/cooking/${recipe.id}.webp`;
+
 export interface KitchenHandlers {
   ingredients: (recipe: Recipe) => { name: string; available: number; source: string }[];
   state: () => CookingSave;
@@ -12,6 +14,7 @@ export class CookingPanel {
   readonly element = document.createElement('section');
   private recipe = RECIPES[0];
   private details = document.createElement('div');
+  private preview = document.createElement('img');
   private list = document.createElement('div');
   private action = document.createElement('button');
   private progress = document.createElement('progress');
@@ -22,12 +25,22 @@ export class CookingPanel {
   constructor(private handlers: KitchenHandlers) {
     this.element.className = 'bag-kitchen';
     this.details.className = 'kitchen-recipe';
+    this.preview.className = 'kitchen-recipe-art';
+    this.preview.alt = '';
+    this.preview.decoding = 'async';
     this.list.className = 'kitchen-list';
-    this.list.setAttribute('aria-label', '요리 50가지');
+    this.list.setAttribute('aria-label', `요리 ${RECIPES.length}가지`);
     for (const recipe of RECIPES) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = `${recipe.icon} ${recipe.name}`;
+      const image = document.createElement('img');
+      image.src = recipeImagePath(recipe);
+      image.alt = '';
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      const name = document.createElement('span');
+      name.textContent = recipe.name;
+      button.append(image, name);
       button.onclick = () => this.select(recipe);
       button.onfocus = () => { if (recipe !== this.recipe) this.select(recipe); };
       this.list.append(button);
@@ -108,7 +121,9 @@ export class CookingPanel {
       item.classList.toggle('missing', ingredient.available < 1);
       list.append(item);
     }
-    this.details.replaceChildren(title, heal, list);
+    const imagePath = recipeImagePath(recipe);
+    if (this.preview.getAttribute('src') !== imagePath) this.preview.src = imagePath;
+    this.details.replaceChildren(this.preview, title, heal, list);
     const busy = Boolean(this.handlers.state().job);
     this.element.classList.toggle('cooking', busy);
     this.action.disabled = busy || ingredients.some(ingredient => ingredient.available < 1);

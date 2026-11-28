@@ -175,6 +175,15 @@
   background: #0a2b41;
 }
 .kitchen-recipe { padding: 12px; }
+.kitchen-recipe-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 9px;
+  border-radius: 8px;
+  background: #102636;
+  object-fit: cover;
+}
 .kitchen-recipe h3, .bag-food h3 { font-size: 15px; }
 .kitchen-recipe strong { display: block; margin: 8px 0; color: #9be3a7; }
 .kitchen-recipe ul { list-style: none; font-size: 13px; line-height: 1.8; }
@@ -189,7 +198,23 @@
   touch-action: pan-y;
   overscroll-behavior: contain;
 }
-.kitchen-list button { flex: none; text-align: left; }
+.bag-aquarium .kitchen-list button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px 4px 4px;
+  text-align: left;
+}
+.kitchen-list button img {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #102636;
+}
+.kitchen-list button span { word-break: keep-all; }
 .kitchen-list button[aria-pressed='true'] { background: #1b6480; border-color: #facc72; }
 .kitchen-station {
   display: grid;
@@ -250,6 +275,7 @@
 @media (max-width: 580px) {
   .bag-kitchen { grid-template-columns: 1fr 1fr; gap: 8px; }
   .kitchen-list { grid-column: 1 / -1; max-height: min(27dvh, 200px); }
+  .kitchen-recipe-art { width: min(100%, 120px); }
   .kitchen-counter { min-height: 64px; }
   .kitchen-pan { width: min(48px, 44%); }
   .kitchen-utensils { padding: 2px; }
