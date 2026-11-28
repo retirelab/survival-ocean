@@ -73,8 +73,13 @@ export interface CookingSave {
   job?: { recipeId: string; readyAt: number };
 }
 
+export function matchesRecipeFish(recipe: Recipe, fish: string) {
+  const normalize = (name: string) => name === '랍스타' ? '랍스터' : name;
+  return normalize(recipe.fish) === normalize(fish);
+}
+
 export function takeIngredients(recipe: Recipe, bag: string[], crops: Partial<Record<CropName, number>>) {
-  const fishIndex = bag.indexOf(recipe.fish);
+  const fishIndex = bag.findIndex(fish => matchesRecipeFish(recipe, fish));
   if (fishIndex < 0 || recipe.crops.some(crop => !crops[crop])) return false;
   bag.splice(fishIndex, 1);
   for (const crop of recipe.crops) crops[crop] = (crops[crop] ?? 0) - 1;

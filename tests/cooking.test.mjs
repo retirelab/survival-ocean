@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { CROP_NAMES } from '../.test-build/Crops.js';
-import { COOK_TIME_MS, RECIPES, completeCooking, eatMeal, isCookingSave, recipeById, takeIngredients } from '../.test-build/Cooking.js';
+import { COOK_TIME_MS, RECIPES, completeCooking, eatMeal, isCookingSave, matchesRecipeFish, recipeById, takeIngredients } from '../.test-build/Cooking.js';
 
 test('all 50 unique dishes can be made with resources obtainable in the game', () => {
   const scene = readFileSync(new URL('../src/scenes/OceanScene.ts', import.meta.url), 'utf8');
@@ -35,6 +35,22 @@ test('cooking validates both inventories and only grants one meal after four sec
   assert.equal(completeCooking(state, 4100), recipe);
   assert.equal(completeCooking(state, 4200), undefined);
   assert.deepEqual(state.meals, { 'seabream-sushi': 1 });
+});
+
+test('all lobster recipes accept either name stored in the aquarium', () => {
+  for (const id of ['lobster-rice', 'lobster-roll', 'lobster-soup']) {
+    const recipe = recipeById(id);
+    for (const fish of ['랍스타', '랍스터']) {
+      const bag = ['킹크랩', fish];
+      const crops = Object.fromEntries(recipe.crops.map(crop => [crop, 1]));
+      assert.deepEqual(bag.filter(name => matchesRecipeFish(recipe, name)), [fish]);
+      assert.equal(takeIngredients(recipe, bag, {}), false);
+      assert.deepEqual(bag, ['킹크랩', fish]);
+      assert.equal(takeIngredients(recipe, bag, crops), true);
+      assert.deepEqual(bag, ['킹크랩']);
+      assert.ok(Object.values(crops).every(count => count === 0));
+    }
+  }
 });
 
 test('eating caps health and consumes nothing if already at full health', () => {

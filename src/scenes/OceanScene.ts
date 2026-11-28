@@ -6,7 +6,7 @@ import { GameAudio } from '../audio/GameAudio';
 import { GamepadControls, PAD } from '../game/GamepadControls';
 import { BagAquarium } from '../game/BagAquarium';
 import { storageView } from '../game/ItemStorage';
-import { COOK_TIME_MS, completeCooking, eatMeal, takeIngredients, type CookingSave, type Recipe } from '../game/Cooking';
+import { COOK_TIME_MS, completeCooking, eatMeal, matchesRecipeFish, takeIngredients, type CookingSave, type Recipe } from '../game/Cooking';
 import { COMBAT, newFishStatus, applyWeaponStatus, tickFishStatus, fishMovementSeconds, effectiveDefense, weaponForShip, holdWeapon, shipAttack, voltChargeLevel, sawBoost, distanceToSegment, segmentHitsRect, type FishStatus, type WeaponKind } from '../game/SubmarineCombat';
 import { SubmarinePanel } from '../game/SubmarinePanel';
 import { SUBMARINES, getSubmarine, newFleet, craftOrEquip, damageEquippedSubmarine, inventoryResources, submarineImage, ALL_MINERALS, RARE_MINERALS, LOOT_MATERIALS, type MineralName } from '../game/Submarines';
@@ -649,7 +649,7 @@ export class OceanScene extends Phaser.Scene {
       storage: () => storageView(this.mineralInventory, this.cropInventory, this.dragonLoot),
       kitchen: {
         ingredients: recipe => [
-          { name: recipe.fish, available: this.bag.filter(name => name === recipe.fish).length, source: '가방' },
+          { name: recipe.fish, available: this.bag.filter(name => matchesRecipeFish(recipe, name)).length, source: '가방' },
           ...recipe.crops.map(name => ({ name, available: this.cropInventory[name], source: '보관소' })),
         ],
         state: () => this.cooking,
