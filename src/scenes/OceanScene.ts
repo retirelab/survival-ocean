@@ -276,6 +276,7 @@ export class OceanScene extends Phaser.Scene {
   private readonly maxFishPerZone = 12;
 
   private bgGraphics!: Phaser.GameObjects.Graphics;
+  private nestShipwreck!: Phaser.GameObjects.Image;
   private decoGraphics!: Phaser.GameObjects.Graphics;
   private grassImages: Phaser.GameObjects.Image[] = [];
   private grassStates: GrassState[] = newGrassStates();
@@ -414,6 +415,7 @@ export class OceanScene extends Phaser.Scene {
     for (const key of new Set(Object.values(MINERAL_ICONS))) this.load.image(key, `assets/items/${key}.png`);
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
     this.load.image('suspicious-grass', 'assets/items/suspicious-grass.png');
+    this.load.image('nest-shipwreck', 'assets/backgrounds/nest-shipwreck.webp');
     for (const crop of CROPS) this.load.image(crop.icon, `assets/items/${crop.icon}.png`);
     for (const [key, file] of Object.entries(GLACIAL_FISH_FILES)) this.load.image(key, `assets/fish/glacial-${file}.png`);
     for (const { key } of UNDERWORLD_2F_FISH) this.load.image(key, `assets/fish/${key}.png`);
@@ -425,6 +427,7 @@ export class OceanScene extends Phaser.Scene {
     this.audio.setZone(this.zoneIndex);
 
     this.bgGraphics = this.add.graphics();
+    this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setOrigin(0.5, 1).setAlpha(0.85).setVisible(false);
     this.decoGraphics = this.add.graphics();
     this.grassImages = [0, 1, 2].map(() => this.add.image(0, 0, 'suspicious-grass').setOrigin(0.5, 1).setVisible(false));
 
@@ -2213,6 +2216,7 @@ export class OceanScene extends Phaser.Scene {
     this.bgGraphics.fillGradientStyle(zone.topColor, zone.topColor, zone.bottomColor, zone.bottomColor, 1);
     this.bgGraphics.fillRect(0, 0, width, height);
 
+    this.nestShipwreck.setVisible(this.zoneIndex === NEST_ZONE_INDEX);
     this.decoGraphics.clear();
 
     if (this.zoneIndex === 0) {
@@ -2253,6 +2257,8 @@ export class OceanScene extends Phaser.Scene {
     } else if (this.zoneIndex === 6) {
       this.drawHydrothermalVents(width, height);
     } else if (this.zoneIndex === NEST_ZONE_INDEX) {
+      const wreckScale = Math.min(width * 0.94 / this.nestShipwreck.width, height * 0.54 / this.nestShipwreck.height);
+      this.nestShipwreck.setPosition(width / 2, height * 0.76).setScale(wreckScale);
       HelicoprionBoss.drawNest(this.decoGraphics, width, height);
     } else if (this.zoneIndex === MX3_ZONE_INDEX) {
       const g = this.decoGraphics;
