@@ -9,11 +9,14 @@ export class SubmarinePanel {
   private name = document.createElement('div');
   private shopButton = document.createElement('button');
   private modal = document.createElement('div');
+  private pilotPicker = document.createElement('div');
+  private guide = document.createElement('p');
   private balance = document.createElement('p');
   private list = document.createElement('div');
   private message = document.createElement('p');
   private closeButton = document.createElement('button');
   private open = false;
+  private selectedPilot = 0;
   private signature = '';
   private repairTimer?: number;
   private resources: Resources;
@@ -33,6 +36,9 @@ export class SubmarinePanel {
 
   constructor(state: FleetState, resources: Resources, private handlers: {
     open: () => boolean; close: () => void; select: (id: string) => string | null;
+    pilots?: () => readonly string[];
+    selectPilot?: (pilot: number) => void;
+    occupied?: (id: string) => number;
   }) {
     this.state = state;
     this.resources = resources;
@@ -65,12 +71,12 @@ export class SubmarinePanel {
     this.modal.setAttribute('role', 'dialog'); this.modal.setAttribute('aria-modal', 'true'); this.modal.setAttribute('aria-label', '잠수함 상점');
     const card = document.createElement('div'); card.className = 'ocean-shop-card';
     const heading = document.createElement('h2'); heading.textContent = '🛠️ 잠수함 제작 상점';
-    const guide = document.createElement('p'); guide.textContent = '광물과 수룡 소재로 잠수함을 제작하세요. 제작할 때 재료가 소모되며, 보유 잠수함은 재료 없이 교체할 수 있어요. 제작·장착 즉시 저장됩니다.';
+    this.guide.textContent = '광물과 수룡 소재로 잠수함을 제작하세요. 제작할 때 재료가 소모되며, 보유 잠수함은 재료 없이 교체할 수 있어요. 제작·장착 즉시 저장됩니다.';
     this.balance.style.cssText = 'white-space:pre-line;color:#bae6fd';
     this.list.className = 'ocean-shop-list';
     this.message.setAttribute('role', 'status'); this.message.style.cssText = 'min-height:24px;color:#fde047';
     this.closeButton.className = 'ocean-fleet-button'; this.closeButton.type = 'button'; this.closeButton.textContent = '닫고 계속하기'; this.closeButton.style.cssText = 'width:100%;min-height:46px'; this.closeButton.onclick = () => this.close();
-    card.append(heading, this.balance, guide, this.list, this.message, this.closeButton);
+    card.append(heading, this.balance, this.guide, this.pilotPicker, this.list, this.message, this.closeButton);
     this.modal.append(card); this.root.append(style, this.equipment, this.shopButton, this.modal);
     document.body.append(this.root); window.addEventListener('keydown', this.onKey);
     this.update(state, resources); this.setActive(false);
@@ -82,13 +88,13 @@ export class SubmarinePanel {
     this.glacialVisited = visited;
     if (this.open) this.renderItems();
   }
-  update(state: FleetState, resources: Resources) {
+  update(state: FleetState, resources: Resources, hostShip = state.equipped) {
     this.state = state;
     this.resources = resources;
-    const signature = JSON.stringify([state, resources]);
+    const signature = JSON.stringify([state, resources, hostShip]);
     if (signature === this.signature) return;
     this.signature = signature;
-    const sub = getSubmarine(state.equipped);
+    const sub = getSubmarine(hostShip);
     this.preview.src = submarineImage(sub); this.preview.alt = sub.name;
     this.grade.textContent = gradeLabel(sub); this.grade.style.color = sub.color;
     this.name.textContent = sub.name;
@@ -101,7 +107,7 @@ export class SubmarinePanel {
     this.oldTouchAction = { body: document.body.style.touchAction, html: document.documentElement.style.touchAction };
     document.body.style.touchAction = 'pan-y'; document.documentElement.style.touchAction = 'pan-y';
     this.open = true; this.modal.style.display = 'flex'; this.message.textContent = '';
-    this.renderItems(); this.closeButton.focus({ preventScroll: true });
+    this.renderPilotPicker(); this.renderItems(); this.closeButton.focus({ preventScroll: true });
     this.repairTimer = window.setInterval(() => this.updateRepairButtons(), 250);
     return true;
   }
@@ -110,6 +116,28 @@ export class SubmarinePanel {
     controlGamepadDialog(pad, this.modal, () => this.close());
     return true;
   }
+  private renderPilotPicker(selected = 0) {
+    this.selectedPilot = selected;
+    this.pilotPicker.replaceChildren();
+    const pilots = this.handlers.pilots?.() ?? [];
+    if (!pilots.length) return;
+    this.handlers.selectPilot?.(selected);
+    this.guide.textContent = '1P가 팀의 재료로 잠수함을 제작하고 탑승할 플레이어를 지정합니다.';
+    this.pilotPicker.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px';
+    pilots.forEach((ship, index) => {
+      const button = document.createElement('button');
+      button.className = 'ocean-fleet-button';
+      button.textContent = `${index + 1}P · ${getSubmarine(ship).name}`;
+      button.setAttribute('aria-pressed', String(index === selected));
+      if (index === selected) button.style.backgroundColor = '#0e7490';
+      button.onclick = () => {
+        this.renderPilotPicker(index); this.renderItems();
+        (this.pilotPicker.children[index] as HTMLButtonElement).focus();
+      };
+      this.pilotPicker.append(button);
+    });
+  }
+
   private renderItems() {
     this.list.replaceChildren();
     for (const sub of shopSubmarines(this.glacialVisited)) {
@@ -131,12 +159,15 @@ export class SubmarinePanel {
       }
       const equipped = this.state.equipped === sub.id; const owned = this.state.owned.includes(sub.id);
       const button = document.createElement('button'); button.type = 'button'; button.className = 'ocean-fleet-button';
-      button.textContent = equipped ? '탑승 중' : owned ? '탑승하기' : '제작 후 탑승';
-      button.disabled = equipped || (!owned && missingMaterials(sub, this.resources).length > 0);
-      if (!equipped && owned && repairSeconds(this.state, sub.id) > 0) button.dataset.repairShip = sub.id;
+      const occupant = this.handlers.occupied?.(sub.id) ?? -1;
+      button.textContent = occupant >= 0 ? `${occupant + 1}P 탑승 중` : equipped ? '탑승 중' : owned ? '탑승하기' : '제작 후 탑승';
+      button.disabled = occupant >= 0 || equipped || (!owned && missingMaterials(sub, this.resources).length > 0);
+      if (occupant < 0 && !equipped && owned && repairSeconds(this.state, sub.id) > 0) button.dataset.repairShip = sub.id;
       button.onclick = () => {
         const error = this.handlers.select(sub.id);
-        this.message.textContent = error ?? `✅ ${sub.name} 탑승 완료! 저장됐어요.`;
+        const dual = Boolean(this.handlers.pilots?.().length);
+        this.message.textContent = error ?? `✅ ${sub.name} 탑승 완료!${dual ? '' : ' 저장됐어요.'}`;
+        if (dual && !error) this.renderPilotPicker(this.selectedPilot);
         this.renderItems(); this.closeButton.focus({ preventScroll: true });
       };
       item.append(image, grade, name, stats, ability, recipe, button); this.list.append(item);

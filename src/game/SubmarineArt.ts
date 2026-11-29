@@ -371,6 +371,12 @@ const ART: Record<string, () => { defs: string; body: string }> = {
 };
 
 export function submarineSvg(id: string): string {
+  const basicPalette = id === 'basic-red' ? ['#ffc7ca', '#ff555e', '#be253b', '#ee414c', '#ff8790', '#9f1239', '#701a32']
+    : id === 'basic-blue' ? ['#c9edff', '#60a5fa', '#1555b5', '#3183e8', '#75bcff', '#1e40af', '#172554'] : undefined;
+  if (basicPalette) {
+    const colors = ['#fff7ae', '#fde047', '#d97706', '#f59e0b', '#fbbf24', '#b45309', '#92400e'];
+    return submarineSvg('basic').replace(/#(?:fff7ae|fde047|d97706|f59e0b|fbbf24|b45309|92400e)/g, color => basicPalette[colors.indexOf(color)]);
+  }
   if (id === 'baby_dragon') return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="76" viewBox="0 0 128 76">${ORIGINAL_BABY_DRAGON}</svg>`;
   if (id === 'master_dragon') return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="76" viewBox="0 0 128 76">${MASTER_DRAGON}</svg>`;
   const art = (ART[id] ?? basic)();

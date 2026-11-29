@@ -20,11 +20,14 @@ export class GamepadControls {
   nav = { x: 0, y: 0 };
 
   /** Returns true when the previously active controller was disconnected or replaced. */
-  update(pads: ArrayLike<Gamepad | null>, deltaMs = 0) {
+  update(pads: ArrayLike<Gamepad | null>, deltaMs = 0, index?: number) {
     const previous = this.pad;
     const usable = (pad: Gamepad | null | undefined): pad is Gamepad => !!pad?.connected && pad.mapping === 'standard';
     const same = previous && pads[previous.index];
-    this.pad = usable(same) && same.id === previous?.id ? same : Array.from(pads).find(usable);
+    const selected = index === undefined ? undefined : pads[index];
+    this.pad = index !== undefined
+      ? (usable(selected) ? selected : undefined)
+      : (usable(same) && same.id === previous?.id ? same : Array.from(pads).find(usable));
     const disconnected = !!previous && (this.pad?.id !== previous.id || this.pad.index !== previous.index);
     const previousButtons = disconnected ? 0 : this.buttons;
     this.buttons = this.pad?.buttons.reduce((mask, button, index) =>

@@ -30,7 +30,7 @@ export class BagAquarium {
     close: () => void;
     empty: () => void;
     bag: () => readonly string[];
-    capacity: number;
+    capacity: number | (() => number);
     art: (name: string) => FishArt | undefined;
     storage: () => StorageView[];
     kitchen: KitchenHandlers;
@@ -242,7 +242,8 @@ export class BagAquarium {
     const columns = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(fish.length))));
     this.tank.style.setProperty('--tank-columns', String(columns));
     this.tank.style.setProperty('--tank-rows', String(Math.max(1, Math.ceil(fish.length / columns))));
-    this.count.textContent = `${fish.length} / ${this.handlers.capacity}마리`;
+    const capacity = typeof this.handlers.capacity === 'function' ? this.handlers.capacity() : this.handlers.capacity;
+    this.count.textContent = `${fish.length} / ${capacity}마리`;
     this.emptyButton.disabled = fish.length === 0;
     this.tank.replaceChildren();
     this.legend.replaceChildren();

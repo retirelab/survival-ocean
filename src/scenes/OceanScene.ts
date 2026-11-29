@@ -3,6 +3,9 @@ import { MX3, MX3_ZONE_INDEX } from '../game/MX3';
 import Phaser from 'phaser';
 import { FISH_SPRITES } from '../assets/fishSprites';
 import { GameAudio } from '../audio/GameAudio';
+import { DUAL_CAPACITY, PILOT_COLORS, PILOT_ROLES, DualLobby, applyPilotUpgrade, controllerKey, newRanks, newUpgradeStats,
+  occupiedSubmarine, standardPads, type ControllerSlot, type UpgradeChoice, type UpgradeRanks, type UpgradeStats } from '../game/DualSurvival';
+import { submarineDataUrl } from '../game/SubmarineArt';
 import { GamepadControls, PAD } from '../game/GamepadControls';
 import { BagAquarium } from '../game/BagAquarium';
 import { storageView } from '../game/ItemStorage';
@@ -82,8 +85,26 @@ interface BulletEntity {
 
 type DragonState = 'sleeping' | 'awake' | 'dead' | 'respawning';
 type DragonAttack = 'breath' | 'arm' | 'tail';
-type UpgradeChoice = 'rapid' | 'defense' | 'attack' | 'skip';
-type MenuMode = 'start' | 'upgrade' | null;
+type MenuMode = 'start' | 'lobby' | 'upgrade' | null;
+
+interface GuestPilot {
+  body: Phaser.GameObjects.Container;
+  ship: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  equipped: string;
+  stats: UpgradeStats;
+  ranks: UpgradeRanks;
+  hp: number;
+  invulnerable: number;
+  cooldown: number;
+  held: number;
+  cannon: number;
+  shockCooldown: number;
+  rainbowTimer: number;
+  armor: number;
+  wasFiring: boolean;
+  aim: { x: number; y: number };
+}
 type MineralType = MineralName;
 
 interface OreNode {
@@ -295,7 +316,17 @@ export class OceanScene extends Phaser.Scene {
   private maxLevel = BASE_MAX_LEVEL;
   private maxLevelExpanded = false;
   private bag: string[] = [];
-  private readonly maxBag = 12;
+  private get maxBag() { return this.dualControllers.length ? DUAL_CAPACITY : 12; }
+  private lobby = new DualLobby();
+  private dualControllers: ControllerSlot[] = [];
+  private connectedPads: Gamepad[] = [];
+  private pilotInputs = new Map<string, GamepadControls>();
+  private guests: GuestPilot[] = [];
+  private teleportGuests = false;
+  private upgradePilot = 0;
+  private roundChoices = new Set<string>();
+  private shopPilot = 0;
+  private hostBadge?: Phaser.GameObjects.Text;
   private readonly maxFishPerZone = 12;
 
   private bgGraphics!: Phaser.GameObjects.Graphics;
@@ -425,6 +456,9 @@ export class OceanScene extends Phaser.Scene {
   }
 
   preload() {
+    for (const color of ['red', 'blue']) {
+      this.load.svg(`submarine-basic-${color}`, submarineDataUrl(`basic-${color}`), { width: 128, height: 76 });
+    }
     for (const sub of SUBMARINES) this.load.svg(`submarine-${sub.id}`, submarineImage(sub), { width: 128, height: 76 });
     for (const [key, dataUrl] of Object.entries(FISH_SPRITES)) {
       if (key === 'rock_bream') continue;
@@ -652,9 +686,9 @@ export class OceanScene extends Phaser.Scene {
         this.dragonLoot.push(...items);
         this.audio.playCollect();
         const data = this.captureSave();
-        const saved = writeSave(data);
+        const saved = !this.dualControllers.length && writeSave(data);
         if (saved) this.savedGame = { data, error: null };
-        this.showNotice(`M-X 3 격파! ${items.join(' · ')} 획득${saved ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인하세요.'}`);
+        this.showNotice(`M-X 3 격파! ${items.join(' · ')} 획득${saved || this.dualControllers.length ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인하세요.'}`);
         this.updateHud();
       },
     });
@@ -671,6 +705,7 @@ export class OceanScene extends Phaser.Scene {
         this.scene.resume();
       },
       save: () => {
+        if (this.dualControllers.length) return false;
         const data = this.captureSave();
         const saved = writeSave(data);
         if (saved) this.savedGame = { data, error: null };
@@ -679,8 +714,15 @@ export class OceanScene extends Phaser.Scene {
     });
     this.submarinePanel = new SubmarinePanel(this.fleet, inventoryResources(this.mineralInventory, this.dragonLoot), {
       open: () => this.pauseControls?.openOverlay() ?? false,
-      close: () => this.pauseControls?.closeOverlay(),
+      close: () => {
+        this.shopPilot = 0;
+        this.updateShop();
+        this.pauseControls?.closeOverlay();
+      },
       select: id => this.selectSubmarine(id),
+      pilots: () => this.dualControllers.length ? this.occupiedShips() : [],
+      occupied: id => occupiedSubmarine(this.occupiedShips(), id, this.shopPilot),
+      selectPilot: index => { this.shopPilot = index; this.updateShop(); },
     });
     this.submarinePanel.setGlacialVisited(this.maxLevelExpanded);
     this.bagAquarium = new BagAquarium({
@@ -688,7 +730,7 @@ export class OceanScene extends Phaser.Scene {
       close: () => this.pauseControls?.closeOverlay(),
       empty: () => this.emptyBagToTank(),
       bag: () => this.bag,
-      capacity: this.maxBag,
+      capacity: () => this.maxBag,
       art: name => this.bagFishArt(name),
       storage: () => storageView(this.mineralInventory, this.cropInventory, this.dragonLoot),
       kitchen: {
@@ -737,9 +779,20 @@ export class OceanScene extends Phaser.Scene {
   private selectSubmarine(id: string): string | null {
     const previous = { fleet: this.fleet, minerals: this.mineralInventory, loot: this.dragonLoot };
     if (getSubmarine(id).glacial && !this.maxLevelExpanded) return '빙하수 골짜기에 처음 들어가면 제작할 수 있어요.';
+    const occupant = occupiedSubmarine(this.occupiedShips(), id, this.shopPilot);
+    if (occupant >= 0) return `${occupant + 1}P가 이미 탑승 중이에요.`;
+    const guest = this.guests[this.shopPilot - 1];
     const result = craftOrEquip(this.fleet, inventoryResources(this.mineralInventory, this.dragonLoot), id);
+
     if (result.error) return result.error;
-    this.fleet = result.state;
+    this.fleet = guest ? { ...result.state, equipped: previous.fleet.equipped } : result.state;
+    if (guest) {
+      guest.equipped = id;
+      guest.cooldown = 0;
+      guest.held = 0;
+      guest.wasFiring = false;
+      guest.ship.setTexture(this.pilotTexture(id, this.shopPilot)).setDisplaySize(62, 37);
+    }
     this.mineralInventory = { ...previous.minerals };
     for (const name of Object.keys(this.mineralInventory) as MineralType[]) this.mineralInventory[name] = result.resources[name];
     // 제작에 쓴 보스 전리품만 빼고 나머지 전리품은 그대로 둡니다.
@@ -750,24 +803,39 @@ export class OceanScene extends Phaser.Scene {
       keep.set(name, left - 1);
       return left > 0;
     });
-    const data = this.captureSave();
-    if (!writeSave(data)) {
+    const data = this.dualControllers.length ? undefined : this.captureSave();
+    if (data && !writeSave(data)) {
       this.fleet = previous.fleet;
       this.mineralInventory = previous.minerals;
       this.dragonLoot = previous.loot;
       return '저장하지 못해 제작·교체를 취소했어요. 재료는 사용되지 않았어요.';
     }
-    this.savedGame = { data, error: null };
+    if (data) this.savedGame = { data, error: null };
     this.applySubmarine();
     this.updateHud();
     return null;
   }
 
+  private occupiedShips() {
+    return [this.fleet.equipped, ...this.guests.map(pilot => pilot.equipped)];
+  }
+
+  private updateShop() {
+    const guest = this.guests[this.shopPilot - 1];
+    const fleet = guest ? { ...this.fleet, equipped: guest.equipped } : this.fleet;
+    this.submarinePanel?.update(fleet, inventoryResources(this.mineralInventory, this.dragonLoot), this.fleet.equipped);
+  }
+
+  private pilotTexture(id: string, pilot: number) {
+    if (id === 'basic' && this.dualControllers.length) return ['submarine-basic-red', 'submarine-basic', 'submarine-basic-blue'][pilot];
+    return `submarine-${id}`;
+  }
+
   private applySubmarine() {
     const sub = getSubmarine(this.fleet.equipped);
-    this.submarineSprite?.setTexture(`submarine-${sub.id}`).setDisplaySize(62, 37);
+    this.submarineSprite?.setTexture(this.pilotTexture(sub.id, 0)).setDisplaySize(62, 37);
     this.speed = 250 * sub.speed;
-    this.submarinePanel?.update(this.fleet, inventoryResources(this.mineralInventory, this.dragonLoot));
+    this.updateShop();
     this.breathGraphics?.clear();
     const buttonText: Record<string, string> = {
       baby_dragon: '🐉\n브레스', master_dragon: '🐲\n브레스', mega_volcano: '🔥\n화염', mega_voltage: '⚡\n차지', sword_crusher: '💨\n대시',
@@ -890,6 +958,8 @@ export class OceanScene extends Phaser.Scene {
   private resetHeldInput() {
     this.gamepad.blockFire();
     this.gamepad.cancelMenuPress();
+    for (const pad of this.pilotInputs.values()) { pad.blockFire(); pad.consumePresses(); }
+    for (const guest of this.guests) { guest.held = 0; guest.wasFiring = false; }
     this.joyPointerId = null;
     this.joyVec = { x: 0, y: 0 };
     this.shootPointerId = null;
@@ -1129,7 +1199,7 @@ export class OceanScene extends Phaser.Scene {
       const py = pointer.y;
 
       if (this.menuMode) {
-        if (this.time.now < this.menuInputLockedUntil) return;
+        if (this.time.now < this.menuInputLockedUntil || (this.menuMode === 'upgrade' && this.upgradePilot > 0)) return;
         const target = this.menuTargets.find((item) => item.bounds.contains(px, py));
         target?.action();
         return;
@@ -1324,11 +1394,291 @@ export class OceanScene extends Phaser.Scene {
     this.rebuildMenu();
   }
 
+  private pollPilotInputs(pads: ArrayLike<Gamepad | null>, deltaMs: number) {
+    this.connectedPads = standardPads(pads);
+    if (this.menuMode !== 'lobby' && !this.dualControllers.length) return;
+    const keys = new Set(this.connectedPads.map(controllerKey));
+    for (const key of this.pilotInputs.keys()) if (!keys.has(key)) this.pilotInputs.delete(key);
+    for (const pad of this.connectedPads) {
+      const key = controllerKey(pad);
+      let input = this.pilotInputs.get(key);
+      if (!input) {
+        input = new GamepadControls();
+        this.pilotInputs.set(key, input);
+      }
+      input.update(pads, deltaMs, pad.index);
+      if (this.dualControllers.length && input.justPressed(PAD.a) &&
+          !this.dualControllers.some(slot => controllerKey(slot) === key)) {
+        const missing = this.dualControllers.findIndex(slot => !keys.has(controllerKey(slot)));
+        if (missing >= 0) {
+          this.dualControllers[missing] = { index: pad.index, id: pad.id };
+          input.consumePresses();
+          this.showNotice(`${missing + 1}P 컨트롤러가 다시 연결됐어요.`);
+        }
+      }
+    }
+  }
+
+  private inputForPilot(index: number) {
+    const slot = this.dualControllers[index];
+    return slot && this.pilotInputs.get(controllerKey(slot));
+  }
+
+  private showDualLobby() {
+    this.lobby = new DualLobby();
+    this.lobby.sync(this.connectedPads);
+    this.menuMode = 'lobby';
+    this.menuInputLockedUntil = this.time.now + 250;
+    this.rebuildMenu();
+  }
+
+  private buildDualLobby(width: number, height: number) {
+    const count = this.lobby.count;
+    const addText = (x: number, y: number, text: string, size: number, color = '#e0f2fe') =>
+      this.addMenuObject(this.add.text(x, y, text, {
+        fontSize: `${size}px`, color, fontStyle: 'bold', align: 'center',
+        wordWrap: { width: Math.max(100, width - 28) },
+      }).setOrigin(0.5).setDepth(102));
+    addText(width / 2, height * 0.14, '듀얼 서바이벌', 29, '#7dd3fc');
+    const message = count > 3 ? '컨트롤러를 3대 이하로 연결하세요.'
+      : count < 2 ? 'Xbox 컨트롤러 2~3대를 연결하고 버튼을 눌러 주세요.'
+      : this.lobby.ready ? '준비 완료 · 1P가 A를 누르면 시작합니다.'
+      : '방향키로 자리 선택 · A 확정 · B 취소';
+    addText(width / 2, height * 0.26, message, 14);
+    const gap = Math.max(6, Math.min(20, width * 0.032));
+    const cardWidth = Math.min(218, (width - gap * 4) / 3);
+    const cardHeight = Math.min(cardWidth, height * 0.34);
+    for (let i = 0; i < 3; i++) {
+      const x = width / 2 + (i - 1) * (cardWidth + gap);
+      const y = height * 0.52;
+      const enabled = count >= 2 && count <= 3 && i < count;
+      const slot = this.lobby.slots[i];
+      const hovering = this.connectedPads.filter(pad => this.lobby.cursor(pad) === i &&
+        !this.lobby.slots.some(real => real && controllerKey(real) === controllerKey(pad)));
+      const color = PILOT_COLORS[i];
+      const border = this.add.rectangle(x, y, cardWidth, cardHeight, enabled ? 0x102640 : 0x101827)
+        .setStrokeStyle(hovering.length ? 5 : 2, enabled ? color : 0x34475a).setDepth(101);
+      this.addMenuObject(border);
+      const texture = ['submarine-basic-red', 'submarine-basic', 'submarine-basic-blue'][i];
+      this.addMenuObject(this.add.image(x, y - cardHeight * 0.02, texture)
+        .setDisplaySize(cardWidth * 0.63, cardWidth * 0.34).setDepth(102).setAlpha(enabled ? 1 : 0.23));
+      const ink = enabled ? `#${color.toString(16)}` : '#64748b';
+      addText(x, y - cardHeight * 0.32, `${i + 1}P`, width > 420 ? 23 : 18, ink);
+      addText(x, y + cardHeight * 0.33, slot ? '준비 완료' : enabled ? '자리 선택' : '비활성', width > 420 ? 14 : 11);
+      addText(x, y + cardHeight / 2 + 19, PILOT_ROLES[i], width > 420 ? 16 : 12, ink);
+    }
+    const addButton = (x: number, label: string, active: boolean, action: () => void) => {
+      const y = height * 0.85;
+      const button = this.addMenuObject(this.add.rectangle(x, y, Math.min(165, width * 0.43), 43, active ? 0x075985 : 0x1e293b)
+        .setStrokeStyle(2, active ? 0x7dd3fc : 0x475569).setDepth(101));
+      addText(x, y, label, 15, active ? '#e0f2fe' : '#64748b');
+      if (active) this.menuTargets.push({ bounds: button.getBounds(), action });
+    };
+    addButton(width * 0.28, '뒤로', true, () => this.showStartMenu());
+    addButton(width * 0.72, '시작하기', this.lobby.ready, () => this.startDualGame());
+  }
+
+  private updateDualLobby() {
+    const before = JSON.stringify([this.lobby.count, this.lobby.slots]);
+    this.lobby.sync(this.connectedPads);
+    let redraw = before !== JSON.stringify([this.lobby.count, this.lobby.slots]);
+    if (this.time.now >= this.menuInputLockedUntil) {
+      for (const pad of this.connectedPads) {
+        const controls = this.pilotInputs.get(controllerKey(pad));
+        if (!controls) continue;
+        if (controls.justPressed(PAD.b)) {
+          if (!this.lobby.release(pad)) { this.showStartMenu(); return; }
+          redraw = true;
+        }
+        const step = controls.nav.x || controls.nav.y;
+        if (step) { this.lobby.move(pad, step); redraw = true; }
+        if (controls.justPressed(PAD.a)) {
+          const host = this.lobby.slots[0];
+          if (!step && this.lobby.ready && host && controllerKey(pad) === controllerKey(host)
+              && this.lobby.cursor(pad) === 0) { this.startDualGame(); return; }
+          redraw = this.lobby.assign(pad) || redraw;
+        }
+      }
+    }
+    if (redraw) this.rebuildMenu();
+  }
+
+  private startDualGame() {
+    this.lobby.sync(this.connectedPads);
+    if (!this.lobby.ready) return;
+    this.dualControllers = this.lobby.slots.filter((slot): slot is ControllerSlot => Boolean(slot));
+    this.audio.unlock();
+    this.pauseControls?.useSessionOnly();
+    this.hostBadge = this.add.text(0, 0, '1P', {
+      fontSize: '13px', fontStyle: 'bold', color: '#ff626e', backgroundColor: '#081629',
+    }).setOrigin(0.5).setDepth(12);
+    this.guests = this.dualControllers.slice(1).map((_, index) => {
+      const pilot = index + 1;
+      const ship = this.add.image(0, 0, this.pilotTexture('basic', pilot)).setDisplaySize(62, 37);
+      const body = this.add.container(this.player.x, this.player.y, [ship]).setDepth(10);
+      const label = this.add.text(0, 0, `${pilot + 1}P`, {
+        fontSize: '13px', fontStyle: 'bold', color: `#${PILOT_COLORS[pilot].toString(16)}`,
+        backgroundColor: '#081629', padding: { x: 3, y: 1 },
+      }).setOrigin(0.5).setDepth(12);
+      return {
+        body, ship, label, equipped: 'basic', stats: newUpgradeStats(), ranks: newRanks(),
+        hp: this.maxHp, invulnerable: 1, cooldown: 0, held: 0, wasFiring: false, aim: { x: 1, y: 0 },
+        cannon: 0, shockCooldown: 0, rainbowTimer: COMBAT.rainbowRegenSeconds, armor: 0,
+      };
+    });
+    this.placeGuestsNearHost();
+    this.applySubmarine();
+    this.showUpgradeMenu(0);
+    this.updateHud();
+  }
+
+  private placeGuestsNearHost() {
+    const { width, height } = this.scale;
+    this.guests.forEach((pilot, index) => {
+      const sign = this.player.x > width / 2 ? -1 : 1;
+      const offsets = [[60 * sign, index ? -46 : 44], [0, index ? 58 : -58], [70 * -sign, 0], [0, 0]];
+      const positions = offsets.map(([dx, dy]) => ({
+        x: Phaser.Math.Clamp(this.player.x + dx, 24, width - 24),
+        y: Phaser.Math.Clamp(this.player.y + dy, 24, height - 24),
+      }));
+      const point = positions.find(pos => !this.isBlockedForPlayer(pos.x, pos.y)) ?? positions[3];
+      pilot.body.setPosition(point.x, point.y);
+      pilot.label.setPosition(point.x, point.y - 28);
+      pilot.invulnerable = Math.max(1, pilot.invulnerable);
+      pilot.held = 0;
+      pilot.wasFiring = false;
+      pilot.cannon = 0;
+    });
+    this.hostBadge?.setPosition(this.player.x, this.player.y - 29);
+    this.teleportGuests = false;
+  }
+
+  private updateGuests(dt: number, rawDt: number) {
+    if (!this.guests.length) return;
+    if (this.teleportGuests) this.placeGuestsNearHost();
+    this.hostBadge?.setPosition(this.player.x, this.player.y - 29);
+    this.guests.forEach((pilot, index) => {
+      const controls = this.inputForPilot(index + 1);
+      pilot.invulnerable = Math.max(0, pilot.invulnerable - rawDt);
+      pilot.cooldown = Math.max(0, pilot.cooldown - rawDt);
+      pilot.shockCooldown = Math.max(0, pilot.shockCooldown - rawDt);
+      pilot.armor = Math.max(0, pilot.armor - rawDt);
+      if (pilot.stats.regenInterval) {
+        pilot.stats.regenTimer -= rawDt;
+        if (pilot.stats.regenTimer <= 0) {
+          pilot.stats.regenTimer = pilot.stats.regenInterval;
+          pilot.hp = Math.min(this.maxHp, pilot.hp + pilot.stats.regenAmount);
+        }
+      }
+      if (pilot.equipped === 'rainbow') {
+        pilot.rainbowTimer -= rawDt;
+        if (pilot.rainbowTimer <= 0) {
+          pilot.rainbowTimer = COMBAT.rainbowRegenSeconds;
+          pilot.hp = Math.min(this.maxHp, pilot.hp + COMBAT.rainbowRegenAmount);
+        }
+      }
+      if (controls) this.updateGuestControls(pilot, controls, dt, rawDt);
+      else { pilot.held = 0; pilot.wasFiring = false; pilot.cannon = 0; }
+      pilot.label.setPosition(pilot.body.x, pilot.body.y - 29)
+        .setText(`${index + 2}P · ${pilot.hp}/${this.maxHp}${controls ? '' : ' · A로 재연결'}`);
+    });
+  }
+
+  private moveGuest(pilot: GuestPilot, dx: number, dy: number) {
+    const { width, height } = this.scale;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6));
+    for (let i = 0; i < steps; i++) {
+      const x = Phaser.Math.Clamp(pilot.body.x + dx / steps, 24, width - 24);
+      const y = Phaser.Math.Clamp(pilot.body.y + dy / steps, 24, height - 24);
+      if (!this.isBlockedForPlayer(x, pilot.body.y)) pilot.body.x = x;
+      if (!this.isBlockedForPlayer(pilot.body.x, y)) pilot.body.y = y;
+    }
+  }
+
+  private updateGuestControls(pilot: GuestPilot, controls: GamepadControls, dt: number, rawDt: number) {
+    const { body, ship, stats, equipped } = pilot;
+    const aiming = controls.down(PAD.rt);
+    const firing = controls.fireDown;
+    const justFired = firing && !pilot.wasFiring;
+    const released = !firing && pilot.wasFiring;
+    const heldBefore = pilot.held;
+    pilot.held = firing ? heldBefore + rawDt : 0;
+    pilot.wasFiring = firing;
+    const steer = Math.hypot(controls.aim.x, controls.aim.y) ? controls.aim : controls.move;
+    const length = Math.hypot(steer.x, steer.y);
+    if (length > 0.08) pilot.aim = { x: steer.x / length, y: steer.y / length };
+    if (Math.abs(pilot.aim.x) > 0.1) ship.setFlipX(pilot.aim.x < 0);
+    const damage = this.bulletDamage * stats.attackMultiplier * shipAttack(equipped);
+    const old = { x: body.x, y: body.y };
+    if (!aiming) {
+      const boost = equipped === 'sword_crusher' ? sawBoost(pilot.held) : 1;
+      const speed = 250 * getSubmarine(equipped).speed * boost;
+      this.moveGuest(pilot, controls.move.x * speed * dt, controls.move.y * speed * dt);
+    }
+
+    if (controls.justPressed(PAD.a) && this.zoneIndex !== MX3_ZONE_INDEX) this.tryCollectNearbyFish(body, true);
+    if (controls.justPressed(PAD.rb) && pilot.shockCooldown <= 0 && ['electric', 'mega_voltage'].includes(equipped)) {
+      const radius = equipped === 'mega_voltage' ? COMBAT.megaShockRadius : COMBAT.shockRadius;
+      if (this.shockFishNear(body, radius)) pilot.shockCooldown = COMBAT.shockCooldown;
+    }
+
+    const hold = holdWeapon(equipped);
+    if (hold && firing) {
+      this.drawAndHitHoldWeapon(hold, body, pilot.aim, damage, pilot.cooldown <= 0);
+      if (pilot.cooldown <= 0) pilot.cooldown = COMBAT.breathInterval / stats.rapidFireMultiplier;
+    } else if (equipped === 'mega_voltage') {
+      if (firing) this.drawGuestCharge(pilot);
+      if (released) {
+        const level = voltChargeLevel(heldBefore);
+        if (level === 3) { pilot.cannon = COMBAT.voltCannonSeconds; pilot.cooldown = 0; }
+        else this.enqueueVoltShot(body, pilot.aim, level, damage, stats.bulletSpeedMultiplier);
+      }
+      if (pilot.cannon > 0) {
+        pilot.cannon -= rawDt;
+        this.drawAndHitVoltCannon(body, pilot.aim, damage * 2, pilot.cooldown <= 0);
+        if (pilot.cooldown <= 0) pilot.cooldown = 0.1;
+      }
+    } else if (equipped === 'sword_crusher') {
+      if (justFired && pilot.cooldown <= 0) {
+        this.moveGuest(pilot, pilot.aim.x * COMBAT.dashDistance, pilot.aim.y * COMBAT.dashDistance);
+        this.guestSawHit(pilot, old, damage, true);
+        pilot.cooldown = COMBAT.dashCooldown;
+      } else if (firing && pilot.held >= COMBAT.boostDelay && pilot.cooldown <= 0) {
+        if (this.guestSawHit(pilot, old, damage, false)) pilot.cooldown = COMBAT.sawCooldown;
+      }
+    } else if (pilot.cooldown <= 0 && (justFired || (firing && stats.autoFireEnabled))) {
+      pilot.cooldown = 0.22 / stats.rapidFireMultiplier;
+      this.enqueuePilotShot(body, pilot.aim, weaponForShip(equipped), aiming, damage, stats.bulletSpeedMultiplier);
+    }
+  }
+
+  private drawGuestCharge(pilot: GuestPilot) {
+    const { x, y } = pilot.body;
+    const level = voltChargeLevel(pilot.held);
+    this.breathGraphics.lineStyle(3, level > 1 ? 0x38bdf8 : 0xfde047, 0.85)
+      .strokeCircle(x, y, 24 + Math.min(pilot.held, COMBAT.voltLevel3) * 18);
+  }
+
+  private guestSawHit(pilot: GuestPilot, from: { x: number; y: number }, damage: number, dash: boolean) {
+    const { x, y } = pilot.body;
+    const radius = dash ? 24 : 17;
+    this.breathGraphics.lineStyle(dash ? 9 : 4, 0x67e8f9, 0.68).lineBetween(from.x, from.y, x, y);
+    let hit = this.damageBossesOnSegment(from.x, from.y, x, y, radius, damage);
+    for (const fish of this.fishList) {
+      if (fish.stunned || distanceToSegment(fish.sprite.x, fish.sprite.y, from.x, from.y, x, y) > radius + 18) continue;
+      this.damageFish(fish, damage);
+      hit = true;
+    }
+    return hit;
+  }
+
   private showUpgradeMenu(stage: number, pendingZone?: { zoneIndex: number; spawnY: number }) {
     this.pauseControls?.setActive(true);
     this.submarinePanel?.setActive(true);
     this.resetHeldInput();
     this.menuMode = 'upgrade';
+    this.upgradePilot = 0;
+    this.roundChoices.clear();
     this.menuSelection = 0;
     this.menuInputLockedUntil = this.time.now + 250;
     this.menuStage = Phaser.Math.Clamp(stage, 0, 3);
@@ -1343,10 +1693,14 @@ export class OceanScene extends Phaser.Scene {
     const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x020617, 0.96).setDepth(100);
     this.addMenuObject(overlay);
 
+    if (this.menuMode === 'lobby') {
+      this.buildDualLobby(width, height);
+      return;
+    }
     if (this.menuMode === 'start') {
       const compact = height < 520;
       const title = this.add
-        .text(width / 2, height * (compact ? 0.16 : 0.28), '🌊 서바이벌오션', {
+        .text(width / 2, height * (compact ? 0.13 : 0.23), '🌊 서바이벌오션', {
           fontSize: `${Math.max(30, Math.min(54, width * 0.085))}px`,
           color: '#7dd3fc',
           fontStyle: 'bold',
@@ -1357,7 +1711,7 @@ export class OceanScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(101);
       const subtitle = this.add
-        .text(width / 2, height * (compact ? 0.30 : 0.39), '바다를 탐험하고 물고기를 수집하세요!\n구역마다 한 번씩 새로운 강화를 고를 수 있습니다.', {
+        .text(width / 2, height * (compact ? 0.27 : 0.35), '바다를 탐험하고 물고기를 수집하세요!\n구역마다 한 번씩 새로운 강화를 고를 수 있습니다.', {
           fontSize: `${Math.max(14, Math.min(21, width * 0.034))}px`,
           color: '#e0f2fe',
           align: 'center',
@@ -1368,13 +1722,15 @@ export class OceanScene extends Phaser.Scene {
         .setDepth(101);
       const buttonWidth = Math.min(360, width - 54);
       const saved = this.savedGame.data;
-      const buttonY = height * (saved ? (compact ? 0.77 : 0.71) : 0.59);
+      const buttonH = Math.min(compact ? 48 : 62, height * 0.13);
+      const buttonY = height * (saved ? 0.66 : 0.54);
+      const dualY = buttonY + buttonH + 12;
       const button = this.add
-        .rectangle(width / 2, buttonY, buttonWidth, compact ? 52 : 74, 0x0284c7, 1)
+        .rectangle(width / 2, buttonY, buttonWidth, buttonH, 0x0284c7, 1)
         .setStrokeStyle(4, 0x7dd3fc, 1)
         .setDepth(101);
       const buttonText = this.add
-        .text(width / 2, buttonY, saved ? '새 게임 시작' : '서바이벌오션 시작하기', {
+        .text(width / 2, buttonY, '새 게임 시작', {
           fontSize: `${Math.max(18, Math.min(25, width * 0.045))}px`,
           color: '#ffffff',
           fontStyle: 'bold',
@@ -1382,19 +1738,26 @@ export class OceanScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(102);
       const hint = this.add
-        .text(width / 2, buttonY + (compact ? 45 : 62), saved ? '새 게임은 다음 저장 시 기존 저장을 덮어씁니다\nXbox: 방향키로 이동 · A 선택' : '터치 / Enter / Xbox A로 시작', { fontSize: '12px', color: '#94a3b8', wordWrap: { width: buttonWidth }, align: 'center' })
+        .text(width / 2, dualY + buttonH / 2 + 20, saved ? '새 게임은 다음 저장 시 기존 저장을 덮어씁니다\nXbox: 방향키로 이동 · A 선택' : '터치 / Enter / Xbox A로 시작', { fontSize: '12px', color: '#94a3b8', wordWrap: { width: buttonWidth }, align: 'center' })
         .setOrigin(0.5)
         .setDepth(101);
       this.menuObjects.push(title, subtitle, button, buttonText, hint);
       this.menuTargets.push({ bounds: button.getBounds(), action: () => this.showUpgradeMenu(0) });
+      const dualButton = this.add.rectangle(width / 2, dualY, buttonWidth, buttonH, 0x164e63)
+        .setStrokeStyle(3, 0x67e8f9).setDepth(101);
+      const dualLabel = this.add.text(width / 2, dualY, '듀얼 서바이벌', {
+        fontSize: '20px', color: '#ecfeff', fontStyle: 'bold',
+      }).setOrigin(0.5).setDepth(102);
+      this.menuObjects.push(dualButton, dualLabel);
+      this.menuTargets.push({ bounds: dualButton.getBounds(), action: () => this.showDualLobby() });
       if (saved) {
-        const continueY = height * (compact ? 0.49 : 0.53);
+        const continueY = height * 0.47;
         const continueButton = this.add.rectangle(width / 2, continueY, buttonWidth, compact ? 52 : 64, 0x0f766e)
           .setStrokeStyle(3, 0x5eead4).setDepth(101);
         const continueText = this.add.text(width / 2, continueY, `▶ 이어하기 · Lv.${saved.level}`, {
           fontSize: '21px', color: '#ffffff', fontStyle: 'bold',
         }).setOrigin(0.5).setDepth(102);
-        const savedText = this.add.text(width / 2, continueY + (compact ? 42 : 46),
+        const savedText = this.add.text(width / 2, continueY + buttonH / 2 + 10,
           `${ZONES[saved.zoneIndex].name} · ${new Date(saved.savedAt).toLocaleString('ko-KR')}`, {
             fontSize: '12px', color: '#a7f3d0', wordWrap: { width: buttonWidth }, align: 'center',
           }).setOrigin(0.5).setDepth(101);
@@ -1402,7 +1765,7 @@ export class OceanScene extends Phaser.Scene {
         this.menuTargets.unshift({ bounds: continueButton.getBounds(), action: () => this.restoreSave(saved) });
       }
       if (this.savedGame.error) {
-        const error = this.add.text(width / 2, height * 0.83, this.savedGame.error, {
+        const error = this.add.text(width / 2, height - 18, this.savedGame.error, {
           fontSize: '13px', color: '#fca5a5', wordWrap: { width: buttonWidth }, align: 'center',
         }).setOrigin(0.5).setDepth(101);
         this.menuObjects.push(error);
@@ -1414,6 +1777,7 @@ export class OceanScene extends Phaser.Scene {
   }
 
   private getUpgradeCardContent() {
+    const ranks = this.guests[this.upgradePilot - 1]?.ranks ?? this.upgradeRanks;
     const rapid = [
       ['난사속도 1.1배', '스페이스바·발사 버튼을 길게 누를 때 조금 더 빠르게 발사'],
       ['난사속도 2배', '연속 발사 속도가 2배로 증가'],
@@ -1432,9 +1796,9 @@ export class OceanScene extends Phaser.Scene {
       ['공격력 5배', '강력한 총알\n대신 누르기 난사 불가'],
       ['공격력 10배', '최강 공격력\n대신 총알 속도 저하'],
     ];
-    const rapidRank = Phaser.Math.Clamp(this.upgradeRanks.rapid, 0, 3);
-    const defenseRank = Phaser.Math.Clamp(this.upgradeRanks.defense, 0, 3);
-    const attackRank = Phaser.Math.Clamp(this.upgradeRanks.attack, 0, 3);
+    const rapidRank = Phaser.Math.Clamp(ranks.rapid, 0, 3);
+    const defenseRank = Phaser.Math.Clamp(ranks.defense, 0, 3);
+    const attackRank = Phaser.Math.Clamp(ranks.attack, 0, 3);
     return [
       { key: 'rapid', rank: rapidRank, icon: '⚡', title: rapid[rapidRank][0], description: rapid[rapidRank][1], color: '#fde047' },
       { key: 'defense', rank: defenseRank, icon: '🛡️', title: defense[defenseRank][0], description: defense[defenseRank][1], color: '#4ade80' },
@@ -1456,7 +1820,7 @@ export class OceanScene extends Phaser.Scene {
       .setDepth(102);
     const zoneLabel = stage === 0 ? '게임 시작 강화' : `${ZONES[stage].name} 진입 강화`;
     const guide = this.add
-      .text(width / 2, Math.max(78, height * 0.13), `${zoneLabel} · 네 가지 중 하나를 고르세요`, {
+      .text(width / 2, Math.max(78, height * 0.13), `${zoneLabel} · ${this.dualControllers.length ? `${this.upgradePilot + 1}P 선택 차례` : '네 가지 중 하나를 고르세요'}`, {
         fontSize: `${Math.max(13, Math.min(18, width * 0.03))}px`,
         color: '#cbd5e1',
       })
@@ -1483,11 +1847,13 @@ export class OceanScene extends Phaser.Scene {
         .rectangle(x, y, cardWidth, cardHeight, 0x0f172a, 0.98)
         .setStrokeStyle(card.rank === 0 ? 4 : 7, UPGRADE_TITLES[card.rank].border, 1)
         .setDepth(101);
+      const taken = this.roundChoices.has(`${card.key}:${card.rank}`);
+      if (taken) background.setAlpha(0.45);
       const tier = card.rank === 0 || index === 3 ? '' : `\n${UPGRADE_TITLES[card.rank].name}`;
       const text = this.add
-        .text(x, y, `${index + 1}. ${card.icon}\n${card.title}${tier}\n\n${card.description}`, {
+        .text(x, y, `${index + 1}. ${card.icon}\n${card.title}${tier}\n\n${taken ? '다른 플레이어가 선택함' : card.description}`, {
           fontSize: `${Math.max(12, Math.min(19, cardWidth * 0.07))}px`,
-          color: card.color,
+          color: taken ? '#94a3b8' : card.color,
           fontStyle: 'bold',
           align: 'center',
           lineSpacing: 4,
@@ -1505,11 +1871,26 @@ export class OceanScene extends Phaser.Scene {
 
   private selectUpgrade(choice: UpgradeChoice) {
     const stage = this.menuStage;
-    const rank = choice === 'skip' ? 0 : Phaser.Math.Clamp(this.upgradeRanks[choice], 0, 3);
-    const message = this.applyUpgrade(choice, rank);
-    if (choice !== 'skip') this.upgradeRanks[choice] = Math.min(4, this.upgradeRanks[choice] + 1);
+    if (this.dualControllers.length && this.time.now < this.menuInputLockedUntil) return;
+    const guest = this.guests[this.upgradePilot - 1];
+    const ranks = guest?.ranks ?? this.upgradeRanks;
+    const rank = choice === 'skip' ? 0 : Phaser.Math.Clamp(ranks[choice], 0, 3);
+    const card = `${choice}:${rank}`;
+    if (this.roundChoices.has(card)) return;
+    const message = guest ? applyPilotUpgrade(guest.stats, choice, rank) : this.applyUpgrade(choice, rank);
+    if (choice !== 'skip') {
+      ranks[choice] = Math.min(4, ranks[choice] + 1);
+      if (this.dualControllers.length) this.roundChoices.add(card);
+    }
     if (choice === 'skip') this.audio.playDenied();
     else this.audio.playLevelUp();
+    if (this.upgradePilot + 1 < this.dualControllers.length) {
+      this.upgradePilot++;
+      this.menuSelection = 0;
+      this.menuInputLockedUntil = this.time.now + 250;
+      this.rebuildMenu();
+      return;
+    }
     this.completedUpgradeStages.add(stage);
     const transition = this.pendingZoneTransition;
     this.menuMode = null;
@@ -1521,33 +1902,15 @@ export class OceanScene extends Phaser.Scene {
   }
 
   private applyUpgrade(choice: UpgradeChoice, rank: number): string {
-    if (choice === 'rapid') {
-      this.rapidFireMultiplier = [1.1, 2, 4, 11][rank];
-      this.autoFireEnabled = true;
-      if (rank === 3) this.attackMultiplier *= 0.5;
-      return `⚡ 난사 강화 완료! 난사속도 ${this.rapidFireMultiplier}배${rank === 3 ? ' · 공격력 1/2' : ''}`;
-    }
-    if (choice === 'defense') {
-      this.defenseMultiplier = [2, 4, 5, 8][rank];
-      if (rank === 1) this.attackMultiplier = Math.max(this.attackMultiplier, 2);
-      if (rank === 2) {
-        this.regenAmount = 5;
-        this.regenInterval = 20;
-        this.regenTimer = 20;
-      } else if (rank === 3) {
-        this.regenAmount = 10;
-        this.regenInterval = 10;
-        this.regenTimer = 10;
-      }
-      return `🛡️ 방어 강화 완료! 방어력 ${this.defenseMultiplier}배${rank >= 2 ? ` · ${this.regenInterval}초마다 ${this.regenAmount} 회복` : ''}`;
-    }
-    if (choice === 'attack') {
-      this.attackMultiplier = [2, 4, 5, 10][rank];
-      if (rank === 2) this.autoFireEnabled = false;
-      if (rank === 3) this.bulletSpeedMultiplier = 0.65;
-      return `⚔️ 공격 강화 완료! 공격력 ${this.attackMultiplier}배${rank === 2 ? ' · 난사 불가' : rank === 3 ? ' · 총알 속도 저하' : ''}`;
-    }
-    return '🚫 이번 강화는 포기했습니다. 현재 능력치를 유지합니다.';
+    const stats: UpgradeStats = {
+      attackMultiplier: this.attackMultiplier, defenseMultiplier: this.defenseMultiplier,
+      rapidFireMultiplier: this.rapidFireMultiplier, bulletSpeedMultiplier: this.bulletSpeedMultiplier,
+      autoFireEnabled: this.autoFireEnabled, regenAmount: this.regenAmount, regenInterval: this.regenInterval,
+      regenTimer: this.regenTimer,
+    };
+    const message = applyPilotUpgrade(stats, choice, rank);
+    Object.assign(this, stats);
+    return message;
   }
 
   private requestZoneChange(nextIndex: number, spawnY: number) {
@@ -1565,7 +1928,7 @@ export class OceanScene extends Phaser.Scene {
       else this.showUpgradeMenu(0);
       return;
     }
-    if (this.menuMode === 'upgrade') {
+    if (this.menuMode === 'upgrade' && this.upgradePilot === 0) {
       const choices: UpgradeChoice[] = ['rapid', 'defense', 'attack', 'skip'];
       this.keyNumbers.forEach((key, index) => {
         if (Phaser.Input.Keyboard.JustDown(key)) this.selectUpgrade(choices[index]);
@@ -1587,7 +1950,10 @@ export class OceanScene extends Phaser.Scene {
     } catch {
       // An embedding page can deny access to gamepads.
     }
-    if (this.gamepad.update(pads, deltaMs) && !this.shootHolding && !this.keySpace?.isDown) {
+    this.pollPilotInputs(pads, deltaMs);
+    const host = this.dualControllers[0];
+    const index = host ? (this.connectedPads.find(pad => controllerKey(pad) === controllerKey(host))?.index ?? -1) : undefined;
+    if (this.gamepad.update(pads, deltaMs, index) && !this.shootHolding && !this.keySpace?.isDown) {
       // Unplugging the pad must not release a charged shot.
       this.fireHeld = 0;
       this.fireWasDown = false;
@@ -1620,8 +1986,11 @@ export class OceanScene extends Phaser.Scene {
   private updateGamepadMenu() {
     const count = this.menuTargets.length;
     if (!count || this.time.now < this.menuInputLockedUntil) return;
-    const { x, y } = this.gamepad.nav;
-    const confirm = this.gamepad.justPressed(PAD.a);
+    const controls = this.menuMode === 'upgrade' && this.upgradePilot > 0
+      ? this.inputForPilot(this.upgradePilot) : this.gamepad;
+    if (!controls) return;
+    const { x, y } = controls.nav;
+    const confirm = controls.justPressed(PAD.a);
     if (confirm) this.audio.unlock();
     if (x || y) {
       if (this.menuMode === 'upgrade') {
@@ -1640,7 +2009,7 @@ export class OceanScene extends Phaser.Scene {
         .setSize(bounds.width + 7, bounds.height + 7);
     }
     if (confirm) {
-      this.gamepad.blockFire();
+      controls.blockFire();
       this.menuTargets[this.menuSelection]?.action();
     }
   }
@@ -1707,6 +2076,7 @@ export class OceanScene extends Phaser.Scene {
     this.mx3Boss?.layout();
     this.updateMiningInteraction();
     if (this.menuMode) this.rebuildMenu();
+    if (this.guests.length) this.teleportGuests = true;
   }
 
   private ensureDragonVisual() {
@@ -2745,13 +3115,17 @@ export class OceanScene extends Phaser.Scene {
     // 브레스·화염방사·차지·대시는 발사 버튼을 누르고 떼는 동작으로 update에서 처리합니다.
     if (holdWeapon(ship) || ship === 'mega_voltage' || ship === 'sword_crusher') { this.releaseAimAfterShot(); return; }
     if (this.shootCooldown > 0) return;
-    const precisionShot = this.aiming;
-    const weapon = weaponForShip(ship);
     this.shootCooldown = 0.22 / this.rapidFireMultiplier;
+    this.enqueuePilotShot(this.player, this.aimDirection, weaponForShip(ship), this.aiming, this.shipDamage(), this.bulletSpeedMultiplier);
+    this.releaseAimAfterShot();
+  }
+
+  private enqueuePilotShot(origin: { x: number; y: number }, aim: { x: number; y: number },
+    weapon: WeaponKind, precisionShot: boolean, damage: number, bulletSpeed: number) {
     this.audio.playShoot();
-    const x = this.player.x + this.aimDirection.x * 30;
-    const y = this.player.y + this.aimDirection.y * 30;
-    const angle = Math.atan2(this.aimDirection.y, this.aimDirection.x);
+    const x = origin.x + aim.x * 30;
+    const y = origin.y + aim.y * 30;
+    const angle = Math.atan2(aim.y, aim.x);
     let gfx: Phaser.GameObjects.Shape;
     if (weapon === 'ice') gfx = this.add.triangle(x, y, 0, 0, 28, 6, 0, 12, 0x7dd3fc).setStrokeStyle(2, 0xe0f2fe).setRotation(angle);
     else if (weapon === 'blade') gfx = this.add.triangle(x, y, 0, 0, 44, 5, 0, 10, 0xf0f9ff).setStrokeStyle(2, 0x38bdf8).setRotation(angle);
@@ -2762,12 +3136,11 @@ export class OceanScene extends Phaser.Scene {
       .setStrokeStyle(2, weapon === 'fire' ? 0xfde047 : 0xffffff);
     gfx.setDepth(8);
     const fast = weapon === 'laser' || weapon === 'greenLaser' ? 1150 : weapon === 'blade' ? 900 : 520;
-    const speed = (precisionShot ? 1450 : fast) * this.bulletSpeedMultiplier;
-    this.bullets.push({ gfx, weapon, damage: this.shipDamage(),
-      vx: this.aimDirection.x * speed, vy: this.aimDirection.y * speed,
+    const speed = (precisionShot ? 1450 : fast) * bulletSpeed;
+    this.bullets.push({ gfx, weapon, damage,
+      vx: aim.x * speed, vy: aim.y * speed,
       life: precisionShot ? 2 : 1.5, piercing: precisionShot || weapon === 'laser' || weapon === 'greenLaser' || weapon === 'blade',
       hitFish: new Set<FishEntity>(), rainbow: weapon === 'rainbow' });
-    this.releaseAimAfterShot();
   }
 
   private damageFish(fish: FishEntity, amount: number) {
@@ -2818,11 +3191,21 @@ export class OceanScene extends Phaser.Scene {
     const targets = this.nearbyShockTargets();
     if (!targets.length) { this.showNotice('전기일격 범위에 물고기가 없어요.'); return; }
     this.shockCooldown = COMBAT.shockCooldown;
+    this.shockFishNear(this.player, this.shockRadius(), targets);
+    this.showNotice(`⚡ 물고기 ${targets.length}마리 5초 마비!`);
+    this.updateShockButton();
+  }
+
+  private shockFishNear(origin: { x: number; y: number }, radius: number, targets = this.fishList.filter(
+    fish => !fish.stunned && Math.hypot(fish.sprite.x - origin.x, fish.sprite.y - origin.y) <= radius,
+  )) {
+    if (!targets.length) return false;
     for (const fish of targets) { fish.status.paralyzeRemaining = COMBAT.shockSeconds; this.refreshFishStatus(fish); }
-    const flash = this.add.circle(this.player.x, this.player.y, this.shockRadius(), 0xfde047, 0.16)
+    const flash = this.add.circle(origin.x, origin.y, radius, 0xfde047, 0.16)
       .setStrokeStyle(4, 0xfef08a).setDepth(12);
     this.tweens.add({ targets: flash, alpha: 0, duration: 450, onComplete: () => flash.destroy() });
-    this.audio.playHit(); this.showNotice(`⚡ 물고기 ${targets.length}마리 5초 마비!`); this.updateShockButton();
+    this.audio.playHit();
+    return true;
   }
 
   /** 선분이 닿은 보스(지하세계 수룡·헬리코프리온·열수분출공 수룡)에게 피해. 지하세계 수룡 머리는 2배입니다. */
@@ -2886,11 +3269,18 @@ export class OceanScene extends Phaser.Scene {
 
   private updateHoldWeapon(kind: 'breath' | 'hyper' | 'flame') {
     this.releaseAimAfterShot();
+    const canDamage = this.breathDamageTimer <= 0;
+    if (canDamage) this.breathDamageTimer = COMBAT.breathInterval / this.rapidFireMultiplier;
+    this.drawAndHitHoldWeapon(kind, this.player, this.aimDirection, this.shipDamage(), canDamage);
+  }
+
+  private drawAndHitHoldWeapon(kind: 'breath' | 'hyper' | 'flame', origin: { x: number; y: number },
+    aim: { x: number; y: number }, damage: number, canDamage: boolean) {
     const { width, height } = this.scale;
-    const dx = this.aimDirection.x;
-    const dy = this.aimDirection.y;
-    const ax = this.player.x + dx * 28;
-    const ay = this.player.y + dy * 28;
+    const dx = aim.x;
+    const dy = aim.y;
+    const ax = origin.x + dx * 28;
+    const ay = origin.y + dy * 28;
     const length = kind === 'breath' ? COMBAT.breathLength : kind === 'hyper' ? Math.hypot(width, height) * 1.2 : COMBAT.flameLength;
     const radius = kind === 'breath' ? COMBAT.breathRadius : kind === 'hyper' ? COMBAT.hyperRadius : COMBAT.flameRadius;
     const bx = ax + dx * length;
@@ -2921,10 +3311,8 @@ export class OceanScene extends Phaser.Scene {
           ay + dy * length * t + py * (Math.random() - 0.5) * radius * t * 2, 3 + Math.random() * 4);
       }
     }
-    if (this.breathDamageTimer > 0) return;
-    this.breathDamageTimer = COMBAT.breathInterval / this.rapidFireMultiplier;
+    if (!canDamage) return;
     this.audio.playShoot();
-    const damage = this.shipDamage();
     for (const fish of this.fishList) {
       if (fish.stunned || distanceToSegment(fish.sprite.x, fish.sprite.y, ax, ay, bx, by) > radius + 20) continue;
       this.damageFish(fish, damage);
@@ -2959,16 +3347,21 @@ export class OceanScene extends Phaser.Scene {
       this.showNotice('⚡ 볼티지 캐논 발사!');
       return;
     }
+    this.enqueueVoltShot(this.player, this.aimDirection, level, this.shipDamage(), this.bulletSpeedMultiplier);
+  }
+
+  private enqueueVoltShot(origin: { x: number; y: number }, aim: { x: number; y: number },
+    level: 1 | 2, damage: number, bulletSpeed: number) {
     this.audio.playShoot();
-    const x = this.player.x + this.aimDirection.x * 30;
-    const y = this.player.y + this.aimDirection.y * 30;
+    const x = origin.x + aim.x * 30;
+    const y = origin.y + aim.y * 30;
     const gfx = level === 2
       ? this.add.circle(x, y, 13, 0xfde047).setStrokeStyle(5, 0x38bdf8)
       : this.add.circle(x, y, 7, 0xfde047).setStrokeStyle(2, 0xfef9c3);
     gfx.setDepth(8);
-    const speed = (level === 2 ? 620 : 700) * this.bulletSpeedMultiplier;
-    this.bullets.push({ gfx, weapon: 'volt', damage: this.shipDamage(level === 2 ? 2 : 1),
-      vx: this.aimDirection.x * speed, vy: this.aimDirection.y * speed, life: 1.6, piercing: false,
+    const speed = (level === 2 ? 620 : 700) * bulletSpeed;
+    this.bullets.push({ gfx, weapon: 'volt', damage: damage * (level === 2 ? 2 : 1),
+      vx: aim.x * speed, vy: aim.y * speed, life: 1.6, piercing: false,
       hitFish: new Set<FishEntity>(), splash: level === 2 ? COMBAT.voltRingRadius : undefined });
   }
 
@@ -2977,27 +3370,32 @@ export class OceanScene extends Phaser.Scene {
     if (!cannon) return;
     cannon.remaining -= rawDt;
     cannon.tick -= rawDt;
+    const canDamage = cannon.tick <= 0;
+    if (canDamage) cannon.tick = 0.1;
+    this.drawAndHitVoltCannon(this.player, this.aimDirection, this.shipDamage(2), canDamage);
+    if (cannon.remaining <= 0) this.voltCannon = undefined;
+  }
+
+  private drawAndHitVoltCannon(origin: { x: number; y: number }, aim: { x: number; y: number },
+    damage: number, canDamage: boolean) {
     const { width, height } = this.scale;
-    const ax = this.player.x + this.aimDirection.x * 30;
-    const ay = this.player.y + this.aimDirection.y * 30;
+    const ax = origin.x + aim.x * 30;
+    const ay = origin.y + aim.y * 30;
     const length = Math.hypot(width, height) * 1.2;
-    const bx = ax + this.aimDirection.x * length;
-    const by = ay + this.aimDirection.y * length;
+    const bx = ax + aim.x * length;
+    const by = ay + aim.y * length;
     const r = COMBAT.voltCannonRadius * (1 + Math.sin(this.gameClock * 40) * 0.08);
     const g = this.breathGraphics;
     g.lineStyle(r * 2.2, 0x1d4ed8, 0.3).lineBetween(ax, ay, bx, by);
     g.lineStyle(r * 1.4, 0x38bdf8, 0.6).lineBetween(ax, ay, bx, by);
     g.lineStyle(r * 0.6, 0xfde047, 0.9).lineBetween(ax, ay, bx, by);
     g.lineStyle(4, 0xffffff, 1).lineBetween(ax, ay, bx, by);
-    if (cannon.tick <= 0) {
-      cannon.tick = 0.1;
-      const damage = this.shipDamage(2);
+    if (canDamage) {
       for (const fish of this.fishList) {
         if (!fish.stunned && distanceToSegment(fish.sprite.x, fish.sprite.y, ax, ay, bx, by) <= COMBAT.voltCannonRadius + 20) this.damageFish(fish, damage);
       }
       this.damageBossesOnSegment(ax, ay, bx, by, COMBAT.voltCannonRadius, damage);
     }
-    if (cannon.remaining <= 0) this.voltCannon = undefined;
   }
 
   private voltSplash(x: number, y: number, radius: number, damage: number, except?: FishEntity) {
@@ -3078,12 +3476,13 @@ export class OceanScene extends Phaser.Scene {
     return Phaser.Geom.Rectangle.Contains(body, x, y) || Math.hypot(x - hitboxes.head.x, y - hitboxes.head.y) <= hitboxes.head.radius + 21;
   }
 
-  private tryCollectNearbyFish() {
+  private tryCollectNearbyFish(collector: { x: number; y: number } = this.player, guest = false) {
     if (this.zoneIndex === MX3_ZONE_INDEX) {
-      this.mx3Boss.collect();
+      if (!guest) this.mx3Boss.collect();
       return;
     }
     if (this.bag.length >= this.maxBag) {
+      if (guest) return;
       this.audio.playDenied();
       this.showNotice(`가방이 ${this.maxBag}마리로 가득 찼어요! 수조 버튼(T)을 눌러 가방을 비우세요.`);
       return;
@@ -3093,9 +3492,10 @@ export class OceanScene extends Phaser.Scene {
     for (let i = 0; i < this.fishList.length; i++) {
       const fish = this.fishList[i];
       if (!fish.stunned) continue;
-      const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, fish.sprite.x, fish.sprite.y);
+      const dist = Phaser.Math.Distance.Between(collector.x, collector.y, fish.sprite.x, fish.sprite.y);
       if (dist <= 76) {
-        const bagCount = Phaser.Math.Clamp(this.zoneIndex + 1, 1, 3);
+        const zoneCount = Phaser.Math.Clamp(this.zoneIndex + 1, 1, 3);
+        const bagCount = this.dualControllers.length ? Math.min(zoneCount, this.maxBag - this.bag.length) : zoneCount;
         if (this.bag.length + bagCount > this.maxBag) {
           this.audio.playDenied();
           this.showNotice(
@@ -3122,7 +3522,7 @@ export class OceanScene extends Phaser.Scene {
       }
     }
 
-    if (!collected) {
+    if (!collected && !guest) {
       this.audio.playDenied();
       this.showNotice('가까이에 기절한 물고기가 없어요! 총알로 먼저 기절시키세요.');
     }
@@ -3146,6 +3546,38 @@ export class OceanScene extends Phaser.Scene {
     this.audio.playDamage();
     this.updateHud();
     return false;
+  }
+
+  private closestGuest(point: { x: number; y: number }) {
+    let closest: GuestPilot | undefined;
+    let distance = Math.hypot(point.x - this.player.x, point.y - this.player.y);
+    this.guests.forEach((pilot, index) => {
+      if (!this.inputForPilot(index + 1)) return;
+      const meters = Math.hypot(point.x - pilot.body.x, point.y - pilot.body.y);
+      if (meters < distance) { closest = pilot; distance = meters; }
+    });
+    return closest;
+  }
+
+  private damageGuest(pilot: GuestPilot, amount: number) {
+    if (pilot.invulnerable > 0) return;
+    if (pilot.equipped === 'sturdy') pilot.armor = COMBAT.armorSeconds;
+    const defense = effectiveDefense(pilot.equipped, pilot.stats.defenseMultiplier, pilot.armor);
+    pilot.hp = Math.max(0, pilot.hp - Math.max(1, Math.ceil(amount / defense)));
+    pilot.invulnerable = 1;
+    this.audio.playDamage();
+    if (pilot.hp > 0) return;
+
+    const failed = damageEquippedSubmarine({ ...this.fleet, equipped: pilot.equipped });
+    this.fleet = { ...failed, equipped: this.fleet.equipped };
+    pilot.equipped = 'basic';
+    pilot.hp = this.maxHp;
+    const index = this.guests.indexOf(pilot);
+    pilot.ship.setTexture(this.pilotTexture('basic', index + 1)).setDisplaySize(62, 37);
+    pilot.body.setPosition(this.player.x, this.player.y);
+    pilot.invulnerable = 2;
+    pilot.cannon = 0;
+    this.showNotice(`${index + 2}P가 일반 잠수함으로 1P 근처에 복귀했어요.`);
   }
 
   private takeMX3BombHit(origin: { x: number; y: number }) {
@@ -3186,10 +3618,10 @@ export class OceanScene extends Phaser.Scene {
 
     // 저장 후 새로고침해도 잃은 소재나 파손 전 잠수함이 복구되지 않습니다.
     const data = this.captureSave();
-    const saved = writeSave(data);
-    this.savedGame = { data, error: null };
+    const saved = !this.dualControllers.length && writeSave(data);
+    if (saved) this.savedGame = { data, error: null };
     const repair = previousSub === 'basic' ? '' : `\n${getSubmarine(previousSub).name} 파손 · 일반 잠수함으로 교체 (5분 수리)`;
-    const saveNotice = saved ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인해 주세요.';
+    const saveNotice = saved || this.dualControllers.length ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인해 주세요.';
     this.showNotice(`초심층으로 복귀했어요! HP 회복 · 보유 소재와 가방 속 물고기 전부 잃음${repair}${saveNotice}`);
   }
 
@@ -3208,6 +3640,11 @@ export class OceanScene extends Phaser.Scene {
     }
     this.fishList = [];
     this.zoneIndex = nextIndex;
+    if (this.guests.length) {
+      this.teleportGuests = true;
+      for (const bullet of this.bullets) bullet.gfx.destroy();
+      this.bullets = [];
+    }
     const expandedNow = this.zoneIndex === 4 && !this.maxLevelExpanded;
     if (expandedNow) {
       this.maxLevelExpanded = true;
@@ -3250,7 +3687,7 @@ export class OceanScene extends Phaser.Scene {
     this.hudText.setText(compactHud
       ? `🌊 ${zone.name}(${depth}m)\n⭐ Lv.${this.level}/${this.maxLevel}\n❤️ ${this.playerHp}/${this.maxHp}`
       : `🌊 ${zone.name}(${depth}m) | ⭐ Lv.${this.level}/${this.maxLevel} | ❤️ ${this.playerHp}/${this.maxHp}`);
-    this.submarinePanel?.update(this.fleet, inventoryResources(this.mineralInventory, this.dragonLoot));
+    this.updateShop();
     const lootCounts = new Map<string, number>();
     for (const loot of this.dragonLoot) lootCounts.set(loot, (lootCounts.get(loot) ?? 0) + 1);
     const lootSummary = lootCounts.size > 0
@@ -3303,10 +3740,11 @@ export class OceanScene extends Phaser.Scene {
     const { width, height } = this.scale;
     this.gameClock += rawDt;
 
-    if (this.gamepad.justPressed(PAD.view)) {
+    if (this.gamepad.justPressed(PAD.view) && this.menuMode !== 'lobby') {
       this.pauseControls?.pause();
       return;
     }
+    if (this.menuMode === 'lobby') { this.updateDualLobby(); return; }
     if (this.menuMode) {
       this.gamepad.cancelMenuPress();
       this.updateGamepadMenu();
@@ -3332,6 +3770,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.helicoprion.holdingPlayer && (this.gamepad.firePressed || (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace)))) {
       this.helicoprion.escapePress();
     }
+    if (this.teleportGuests) this.placeGuestsNearHost();
     const heldByHelicoprion = this.helicoprion.holdingPlayer;
     if (!heldByHelicoprion) this.updateAimingInput();
     const dt = rawDt * (this.aiming ? 0.25 : 1);
@@ -3558,6 +3997,7 @@ export class OceanScene extends Phaser.Scene {
     this.mx3Boss.update(dt);
     if (this.zoneIndex !== zoneBeforeBoss || this.mx3Boss.talking) return;
     this.updateShipWeapons(dt, rawDt);
+    this.updateGuests(dt, rawDt);
 
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
@@ -3644,17 +4084,23 @@ export class OceanScene extends Phaser.Scene {
       } else if (fishDt <= 0) {
         // 마비는 이동과 접촉 공격만 막으며 수집 가능한 기절 상태와 구분합니다.
       } else if (fish.aggro) {
-        const dx = this.player.x - fish.sprite.x;
-        const dy = this.player.y - fish.sprite.y;
+        const target = this.closestGuest(fish.sprite);
+        const diver = target?.body ?? this.player;
+        const dx = diver.x - fish.sprite.x;
+        const dy = diver.y - fish.sprite.y;
         const dist = Math.hypot(dx, dy) || 1;
         const chaseSpeed = fish.spec.speed * 1.15;
         fish.sprite.x += (dx / dist) * chaseSpeed * fishDt;
         fish.sprite.y += (dy / dist) * chaseSpeed * fishDt;
         this.setFishFacing(fish.sprite, fish.spec, dx > 0);
-        if (dist < 34 && this.damagePlayer(fish.spec.attack ?? 5, fish.spec.name, true)) return;
+        if (dist < 34) {
+          if (target) this.damageGuest(target, fish.spec.attack ?? 5);
+          else if (this.damagePlayer(fish.spec.attack ?? 5, fish.spec.name, true)) return;
+        }
       } else {
         if (this.zoneIndex >= 2 && fish.spec.aggressive && !fish.spec.provokedOnly) {
-          const distToPlayer = Phaser.Math.Distance.Between(this.player.x, this.player.y, fish.sprite.x, fish.sprite.y);
+          const diver = this.closestGuest(fish.sprite)?.body ?? this.player;
+          const distToPlayer = Phaser.Math.Distance.Between(diver.x, diver.y, fish.sprite.x, fish.sprite.y);
           if (distToPlayer < 115) {
             fish.aggro = true;
             fish.label.setText(this.formatFishLabel(fish));
