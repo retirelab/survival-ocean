@@ -31,6 +31,14 @@ export class ZoneScenery {
     });
   }
 
+  backdropPoint(x: number, y: number) {
+    if (!this.backdrop.visible) return undefined;
+    return {
+      x: this.backdrop.x + (x - 0.5) * this.backdrop.displayWidth,
+      y: this.backdrop.y + (y - 0.5) * this.backdrop.displayHeight,
+    };
+  }
+
   show(background: string, width: number, height: number, terrainTexture?: typeof TERRAIN_TEXTURES[number]) {
     const backdropKey = ZoneScenery.textureKey(background);
     this.backdrop.setTexture(backdropKey).setVisible(this.backdrop.texture.key === backdropKey);

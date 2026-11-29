@@ -109,8 +109,8 @@ const ZONES: ZoneConfig[] = [
   { id: 2, name: '심해', minDepth: 200, maxDepth: 300, reqLevel: 10, topColor: 0x1e1b4b, bottomColor: 0x0f172a, background: 'deep' },
   { id: 3, name: '지하세계', minDepth: 300, maxDepth: 400, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x042f2e, background: 'underworld' },
   { id: 4, name: '빙하수 골짜기', minDepth: 400, maxDepth: 500, reqLevel: 18, topColor: 0x075985, bottomColor: 0x0c4a6e, background: 'glacial' },
-  { id: 5, name: '지하세계 2층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x172554, bottomColor: 0x111827, background: 'underworld-two' },
-  { id: 6, name: '열수분출공층', minDepth: 600, maxDepth: 700, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x030712, background: 'vents' },
+  { id: 5, name: '지하세계 2층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x172554, bottomColor: 0x111827, background: 'underworld-badlands' },
+  { id: 6, name: '열수분출공층', minDepth: 600, maxDepth: 700, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x030712, background: 'giant-hydrothermal-vent' },
   // 지하세계 2층 오른쪽 끝과 이어진 옆 구역. 위아래로는 이동하지 않습니다.
   { id: 7, name: '헬리코프리온의 둥지', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1917, bottomColor: 0x431407, background: 'helicoprion-nest' },
   { id: FIRST_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 1', minDepth: 400, maxDepth: 450, reqLevel: 18, topColor: 0x0e3656, bottomColor: 0x155878, background: 'glacial-passage-one' },
@@ -300,6 +300,8 @@ export class OceanScene extends Phaser.Scene {
 
   private bgGraphics!: Phaser.GameObjects.Graphics;
   private zoneScenery!: ZoneScenery;
+  private ventBubbles!: Phaser.GameObjects.Graphics;
+  private ventMouth?: { x: number; y: number };
   private shipwreckPortal!: ShipwreckPortal;
   private nestShipwreck!: Phaser.GameObjects.Image;
   private decoGraphics!: Phaser.GameObjects.Graphics;
@@ -463,6 +465,7 @@ export class OceanScene extends Phaser.Scene {
     this.zoneScenery = new ZoneScenery(this);
     this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setDepth(-10).setOrigin(0.5, 1).setAlpha(0.87).setVisible(false);
     this.decoGraphics = this.add.graphics();
+    this.ventBubbles = this.add.graphics().setDepth(-2);
     this.oreGlints = this.add.graphics().setDepth(2);
     this.oreSprites = new Map(ORE_IDS.map(id => [id, this.add.image(0, 0, 'ore-boulder').setVisible(false)]));
     this.shipwreckPortal = new ShipwreckPortal(this);
@@ -2259,6 +2262,8 @@ export class OceanScene extends Phaser.Scene {
     const nest = this.zoneIndex === NEST_ZONE_INDEX;
     const passageWalls = GLACIAL_PASSAGE_WALLS[this.zoneIndex];
     this.zoneScenery.show(zone.background, width, height, nest ? 'sediment' : passageWalls ? 'ice' : undefined);
+    this.ventBubbles.clear();
+    this.ventMouth = this.zoneIndex === ABYSS_ZONE_INDEX ? this.zoneScenery.backdropPoint(0.49, 0.46) : undefined;
     this.nestShipwreck.setVisible(nest);
     this.shipwreckPortal.hide();
     this.decoGraphics.clear();
@@ -2283,6 +2288,25 @@ export class OceanScene extends Phaser.Scene {
       this.drawGlacialPassage(width, height, passageWalls);
     }
     this.placeSuspiciousGrass(width, height);
+  }
+
+  private updateVentBubbles() {
+    if (!this.ventMouth) return;
+    const { x, y } = this.ventMouth;
+    const { width, height } = this.scale;
+    const spread = Math.min(width * 0.07, height * 0.11);
+    const bubbles = this.ventBubbles.clear();
+
+    for (let i = 0; i < 15; i++) {
+      const rise = (this.gameClock * (0.16 + (i % 3) * 0.025) + i / 15) % 1;
+      const sway = Math.sin(i * 2.4 + this.gameClock * 1.35 + rise * 4);
+      const px = x + spread * sway * (0.08 + rise * 0.92);
+      const py = y - rise * (y + height * 0.06);
+      const radius = (1.15 + (i % 4) * 0.54) * (1 + rise * 1.25);
+      const alpha = 0.48 * Math.sin(Math.PI * rise);
+      bubbles.lineStyle(1, 0xaadff3, alpha).strokeCircle(px, py, radius);
+      bubbles.fillStyle(0xe0f7ff, alpha).fillCircle(px - radius * 0.3, py - radius * 0.52, Math.max(0.55, radius * 0.21));
+    }
   }
 
   private refreshShipwreckPortal() {
@@ -3351,6 +3375,7 @@ export class OceanScene extends Phaser.Scene {
       if (this.noticeTimer <= 0) this.noticeText.setVisible(false);
     }
 
+    this.updateVentBubbles();
     for (const bubble of this.bubbles) {
       bubble.y -= 35 * dt;
       if (bubble.y < -10) {
