@@ -1,13 +1,13 @@
 import { normalizeFleet, BASE_MINERALS, RARE_MINERALS, type FleetState } from './Submarines.js';
-import { isHelicoprionSave, type HelicoprionSave } from './Helicoprion.js';
-import { MX3_ZONE_INDEX, isMX3Save, type MX3Save } from './MX3.js';
+import { HELICOPRION_HARVEST_REWARDS, SHIPWRECK_ZONE_INDEX, isHelicoprionSave, type HelicoprionSave } from './Helicoprion.js';
+import { isMX3Save, type MX3Save } from './MX3.js';
 import { ABYSS_DRAGON, isAbyssDragonSave, type AbyssDragonSave } from './AbyssDragon.js';
 import { isCropInventory, isGrassSave, type CropName, type GrassState } from './Crops.js';
 import { isCookingSave, type CookingSave } from './Cooking.js';
 
 export const SAVE_KEY = 'survival-ocean.save.v1';
 /** 저장할 수 있는 가장 큰 구역 번호. */
-export const MAX_ZONE_INDEX = MX3_ZONE_INDEX;
+export const MAX_ZONE_INDEX = SHIPWRECK_ZONE_INDEX;
 export const BASE_MAX_LEVEL = 20;
 export const EXPANDED_MAX_LEVEL = 40;
 /** 강화 메뉴 단계(기본~GOLD)와 수룡 구역 번호. 강화 단계는 0~3까지만 존재합니다. */
@@ -111,6 +111,12 @@ export function resolveProgress(save: SaveGame): SaveProgress {
     maxLevelExpanded: deep || save.level > BASE_MAX_LEVEL || (save.progress?.maxLevelExpanded ?? false),
     dragonPassUnlocked: deep || killedDragon || (save.progress?.dragonPassUnlocked ?? false),
   };
+}
+
+export function restoreShipwreckAccess(save: SaveGame): boolean {
+  return save.helicoprion?.shipwreckUnlocked === true || save.zoneIndex === SHIPWRECK_ZONE_INDEX ||
+    (save.helicoprion?.harvests ?? 0) > 0 || (save.helicoprion?.respawn ?? 0) > 0 ||
+    save.dragonLoot.some(item => HELICOPRION_HARVEST_REWARDS.some(reward => reward === item));
 }
 
 export function readSave(): { data: SaveGame | null; error: string | null } {

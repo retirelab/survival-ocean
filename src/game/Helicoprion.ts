@@ -49,6 +49,8 @@ export const BOMB_SPOTS = [
   { x: 0.935, y: 0.645, angle: -12 },
 ] as const;
 
+export const SHIPWRECK_ZONE_INDEX = 11;
+
 /** 노란 출입구(왼쪽 위 모서리) 영역. 지하세계 2층으로 돌아갑니다. */
 export const NEST_ENTRANCE = { width: 0.17, height: 0.3 } as const;
 
@@ -95,6 +97,7 @@ export interface HelicoprionSave {
   respawn: number;
   /** 사체에서 갈무리한 횟수. hp 0·respawn 0이면 회색 사체로 남아 있습니다. 예전 저장에는 없습니다. */
   harvests?: number;
+  shipwreckUnlocked?: boolean;
   /** 폭탄별 재생까지 남은 초. 0이면 설치되어 있음 */
   bombs: number[];
 }
@@ -151,6 +154,7 @@ export function harvestHelicoprion(save: HelicoprionSave): string | null {
   if (helicoprionStatus(save) !== 'dead' || harvests >= HELICOPRION.harvestCount) return null;
   const reward = HELICOPRION_HARVEST_REWARDS[harvests];
   save.harvests = harvests + 1;
+  save.shipwreckUnlocked = true;
   if (save.harvests >= HELICOPRION.harvestCount) {
     save.respawn = HELICOPRION.respawnSeconds;
     save.harvests = 0;
@@ -162,6 +166,7 @@ export function isHelicoprionSave(value: unknown): value is HelicoprionSave {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
   const finite = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+  if (v.shipwreckUnlocked !== undefined && typeof v.shipwreckUnlocked !== 'boolean') return false;
   if (v.harvests !== undefined && !(Number.isInteger(v.harvests) && finite(v.harvests, 0, HELICOPRION.harvestCount - 1))) return false;
   if (v.maxHp !== undefined && v.maxHp !== HELICOPRION.maxHp) return false;
   return finite(v.hp, 0, v.maxHp ?? LEGACY_MAX_HP) && finite(v.respawn, 0, HELICOPRION.respawnSeconds) &&

@@ -11,6 +11,7 @@ export const ZONE_TRACKS = [
   'light_through_the_fissure.mp3', // 8 빙하수 골짜기 복도 1
   'light_through_the_fissure.mp3', // 9 빙하수 골짜기 복도 2
   'current_and_stone.mp3', // 10 지하세계 3층
+  'current_and_stone.mp3', // 11 난파선 내부
 ] as const;
 
 /** 보스전 동안 구역 곡 대신 재생하는 곡 */

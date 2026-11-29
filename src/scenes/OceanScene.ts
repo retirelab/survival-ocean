@@ -12,12 +12,13 @@ import { SubmarinePanel } from '../game/SubmarinePanel';
 import { SUBMARINES, getSubmarine, newFleet, craftOrEquip, damageEquippedSubmarine, inventoryResources, submarineImage, ALL_MINERALS, RARE_MINERALS, LOOT_MATERIALS, type MineralName } from '../game/Submarines';
 import { PauseControls } from '../game/PauseControls';
 import { HelicoprionBoss } from './HelicoprionBoss';
+import { ShipwreckPortal } from './ShipwreckPortal';
 import { ABYSS_DRAGON, abyssBiteParalyzes } from '../game/AbyssDragon';
 import { AbyssDragonBoss } from './AbyssDragonBoss';
-import { NEST_ENTRANCE } from '../game/Helicoprion';
+import { NEST_ENTRANCE, SHIPWRECK_ZONE_INDEX } from '../game/Helicoprion';
 import { GLACIAL_ZONE_INDEX, FIRST_GLACIAL_PASSAGE, SECOND_GLACIAL_PASSAGE, GLACIAL_PASSAGE_WALLS, hitsGlacialWall, glacialPassageExit } from '../game/GlacialPassages';
 import { CROPS, CROP_NAMES, GRASS_HARVESTS, GRASS_LAYOUT, GRASS_REGROW_SECONDS, harvestGrass, newGrassStates, restoreGrassStates, tickGrass, type CropName, type GrassState } from '../game/Crops';
-import { readSave, resolveProgress, writeSave, BASE_MAX_LEVEL, EXPANDED_MAX_LEVEL, ORE_IDS, type SaveGame } from '../game/SaveGame';
+import { readSave, resolveProgress, restoreShipwreckAccess, writeSave, BASE_MAX_LEVEL, EXPANDED_MAX_LEVEL, ORE_IDS, type SaveGame } from '../game/SaveGame';
 
 const ROCK_BREAM_SPRITE =
   'data:image/png;base64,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';
@@ -114,6 +115,7 @@ const ZONES: ZoneConfig[] = [
   { id: FIRST_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 1', minDepth: 400, maxDepth: 450, reqLevel: 18, topColor: 0x0e3656, bottomColor: 0x155878, floorColor: 0x7dd3fc },
   { id: SECOND_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 2', minDepth: 450, maxDepth: 500, reqLevel: 18, topColor: 0x123b59, bottomColor: 0x092e51, floorColor: 0x7dd3fc },
   { id: MX3_ZONE_INDEX, name: '지하세계 3층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1e43, bottomColor: 0x111125, floorColor: 0x27243d },
+  { id: SHIPWRECK_ZONE_INDEX, name: '난파선 내부', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x101f24, bottomColor: 0x17120e, floorColor: 0x272019 },
 ];
 
 const SHALLOW_FISH: FishSpec[] = [
@@ -175,6 +177,14 @@ const UNDERWORLD_2F_FISH: FishSpec[] = [
   { key: 'underworld_king_crab', name: '킹크랩', hp: 22, speed: 75, exp: 160, scale: 0.5 },
   { key: 'underworld_conger', name: '붕장어', hp: 15, speed: 120, exp: 115, scale: 0.5 },
   { key: 'underworld_grouper', name: '다금바리', hp: 55, speed: 115, exp: 340, scale: 0.5, aggressive: true, provokedOnly: true, attack: 20, unique: true },
+];
+
+const SHIPWRECK_FISH: FishSpec[] = [
+  ...GLACIAL_FISH.filter(({ key }) => ['glacial_marlin', 'glacial_sailfish', 'glacial_mackerel'].includes(key)),
+  ...UNDERWORLD_2F_FISH.filter(({ key }) => ['underworld_king_crab', 'underworld_crocodile'].includes(key)),
+  { key: 'wreck_tuna', name: '참다랑어', hp: 24, speed: 115, exp: 145, scale: 0.5 },
+  { key: 'wreck_crab', name: '꽃게', hp: 18, speed: 65, exp: 120, scale: 0.5 },
+  { key: 'wreck_rock_bream', name: '돌돔', hp: 16, speed: 80, exp: 100, scale: 0.5, facesLeft: true },
 ];
 
 const DRAGON_ZONE_INDEX = 3;
@@ -255,6 +265,7 @@ export class OceanScene extends Phaser.Scene {
     right: Phaser.Input.Keyboard.Key;
   };
   private keySpace!: Phaser.Input.Keyboard.Key;
+  private keyV!: Phaser.Input.Keyboard.Key;
   private keyF!: Phaser.Input.Keyboard.Key;
   private keyT!: Phaser.Input.Keyboard.Key;
   private keyM!: Phaser.Input.Keyboard.Key;
@@ -276,6 +287,8 @@ export class OceanScene extends Phaser.Scene {
   private readonly maxFishPerZone = 12;
 
   private bgGraphics!: Phaser.GameObjects.Graphics;
+  private shipwreckInterior!: Phaser.GameObjects.Image;
+  private shipwreckPortal!: ShipwreckPortal;
   private nestShipwreck!: Phaser.GameObjects.Image;
   private decoGraphics!: Phaser.GameObjects.Graphics;
   private grassImages: Phaser.GameObjects.Image[] = [];
@@ -416,6 +429,10 @@ export class OceanScene extends Phaser.Scene {
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
     this.load.image('suspicious-grass', 'assets/items/suspicious-grass.png');
     this.load.image('nest-shipwreck', 'assets/backgrounds/nest-shipwreck.webp');
+    this.load.image('shipwreck-interior', 'assets/backgrounds/shipwreck-interior.webp');
+    for (const { key } of SHIPWRECK_FISH) {
+      if (key.startsWith('wreck_')) this.load.image(key, `assets/fish/${key}.png`);
+    }
     for (const crop of CROPS) this.load.image(crop.icon, `assets/items/${crop.icon}.png`);
     for (const [key, file] of Object.entries(GLACIAL_FISH_FILES)) this.load.image(key, `assets/fish/glacial-${file}.png`);
     for (const { key } of UNDERWORLD_2F_FISH) this.load.image(key, `assets/fish/${key}.png`);
@@ -428,7 +445,9 @@ export class OceanScene extends Phaser.Scene {
 
     this.bgGraphics = this.add.graphics();
     this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setOrigin(0.5, 1).setAlpha(0.85).setVisible(false);
+    this.shipwreckInterior = this.add.image(0, 0, 'shipwreck-interior').setVisible(false);
     this.decoGraphics = this.add.graphics();
+    this.shipwreckPortal = new ShipwreckPortal(this);
     this.grassImages = [0, 1, 2].map(() => this.add.image(0, 0, 'suspicious-grass').setOrigin(0.5, 1).setVisible(false));
 
     for (let i = 0; i < 22; i++) {
@@ -456,6 +475,7 @@ export class OceanScene extends Phaser.Scene {
         right: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
       };
       this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.keyV = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.V);
       this.keyF = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
       this.keyT = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.T);
       this.keyM = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
@@ -944,7 +964,7 @@ export class OceanScene extends Phaser.Scene {
       remaining: ore.remaining, respawnRemaining: ore.respawn }));
     // 둥지에서 이어하면 보스전이 다시 시작되며 첫 공격 전 대기시간을 줍니다.
     this.helicoprion.leave();
-    this.helicoprion.load(save.helicoprion);
+    this.helicoprion.load(save.helicoprion, restoreShipwreckAccess(save));
     this.abyssDragon.leave();
     this.abyssDragon.load(save.abyssDragon);
     this.mx3Boss.leave();
@@ -1099,6 +1119,8 @@ export class OceanScene extends Phaser.Scene {
         if (Phaser.Math.Distance.Between(px, py, this.shootBtnBg.x, this.shootBtnBg.y) <= 48) this.helicoprion.escapePress();
         return;
       }
+
+      if (this.shipwreckPortal.hitButton(px, py) && this.useShipwreckPortal()) return;
 
       if (this.bagText.getBounds().contains(px, py) && this.bagAquarium?.show()) return;
 
@@ -2217,6 +2239,8 @@ export class OceanScene extends Phaser.Scene {
     this.bgGraphics.fillRect(0, 0, width, height);
 
     this.nestShipwreck.setVisible(this.zoneIndex === NEST_ZONE_INDEX);
+    this.shipwreckInterior.setVisible(this.zoneIndex === SHIPWRECK_ZONE_INDEX);
+    this.shipwreckPortal.hide();
     this.decoGraphics.clear();
 
     if (this.zoneIndex === 0) {
@@ -2258,6 +2282,10 @@ export class OceanScene extends Phaser.Scene {
       this.drawHydrothermalVents(width, height);
     } else if (this.zoneIndex === NEST_ZONE_INDEX) {
       HelicoprionBoss.drawNest(this.decoGraphics, this.nestShipwreck, width, height);
+    } else if (this.zoneIndex === SHIPWRECK_ZONE_INDEX) {
+      const interior = this.shipwreckInterior;
+      interior.setPosition(width / 2, height / 2)
+        .setScale(Math.max(width / interior.width, height / interior.height));
     } else if (this.zoneIndex === MX3_ZONE_INDEX) {
       const g = this.decoGraphics;
       g.fillStyle(zone.floorColor).fillTriangle(0, height, 0, height * .80, width * .17, height);
@@ -2275,6 +2303,34 @@ export class OceanScene extends Phaser.Scene {
       this.drawGlacialPassage(width, height);
     }
     this.placeSuspiciousGrass(width, height);
+  }
+
+  private refreshShipwreckPortal() {
+    const inside = this.zoneIndex === SHIPWRECK_ZONE_INDEX;
+    if (!inside && (this.zoneIndex !== NEST_ZONE_INDEX || !this.helicoprion.shipwreckUnlocked)) {
+      this.shipwreckPortal.hide();
+      return;
+    }
+    const { width, height } = this.scale;
+    const wreck = this.nestShipwreck;
+    const radius = Math.min(width * 0.21, height * 0.20, 175);
+    const x = inside ? width * 0.18 : wreck.x - wreck.displayWidth * 0.035;
+    const y = inside ? height * 0.49 : wreck.y - wreck.displayHeight * 0.27 - radius * 0.22;
+    this.shipwreckPortal.draw(x, y, radius, this.gameClock, inside, this.player, !this.helicoprion.holdingPlayer);
+  }
+
+  private useShipwreckPortal(): boolean {
+    this.refreshShipwreckPortal();
+    if (!this.shipwreckPortal.ready) return false;
+    const { width, height } = this.scale;
+    const inside = this.zoneIndex === SHIPWRECK_ZONE_INDEX;
+    for (const bullet of this.bullets) bullet.gfx.destroy();
+    this.bullets = [];
+    this.resetHeldInput();
+    this.player.x = width * (inside ? 0.67 : 0.48);
+    this.changeZone(inside ? NEST_ZONE_INDEX : SHIPWRECK_ZONE_INDEX, height * (inside ? 0.53 : 0.49));
+    this.refreshShipwreckPortal();
+    return true;
   }
 
   /** 현재 구역 풀의 상태와 수확 지점(풀 가운데) */
@@ -2667,6 +2723,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === 2) return DEEP_FISH;
     if (this.zoneIndex === GLACIAL_ZONE_INDEX) return GLACIAL_FISH;
     if (this.zoneIndex === UNDERWORLD_2F_ZONE_INDEX) return UNDERWORLD_2F_FISH;
+    if (this.zoneIndex === SHIPWRECK_ZONE_INDEX) return SHIPWRECK_FISH;
     return [];
   }
 
@@ -2677,11 +2734,12 @@ export class OceanScene extends Phaser.Scene {
     }
   }
 
-  private spawnOneFish(initial = false) {
+  private spawnOneFish(initial = false, preferred?: FishSpec) {
     const { width, height } = this.scale;
     if (this.zoneIndex === DRAGON_ZONE_INDEX) return;
 
     if (this.fishList.length >= this.maxFishPerZone) {
+      if (this.zoneIndex === SHIPWRECK_ZONE_INDEX) return;
       const oldest = this.fishList.shift();
       if (oldest) {
         oldest.sprite.destroy();
@@ -2694,14 +2752,17 @@ export class OceanScene extends Phaser.Scene {
     const available = pool.filter((s) => !s.unique || !existingKeys.has(s.key));
     if (available.length === 0) return;
 
-    const spec = Phaser.Utils.Array.GetRandom(available);
+    const missing = this.zoneIndex === SHIPWRECK_ZONE_INDEX ? available.filter(s => !existingKeys.has(s.key)) : [];
+    const spec = preferred ?? Phaser.Utils.Array.GetRandom(missing.length ? missing : available);
     const fromLeft = Math.random() < 0.5;
     const startX = initial
       ? Phaser.Math.Between(50, Math.max(100, width - 50))
       : fromLeft
         ? -45
         : width + 45;
-    const startY = Phaser.Math.Between(100, Math.max(160, height - 150));
+    const startY = this.zoneIndex === SHIPWRECK_ZONE_INDEX
+      ? height * Phaser.Math.FloatBetween(0.24, 0.78)
+      : Phaser.Math.Between(100, Math.max(160, height - 150));
 
     let sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Ellipse;
     if (this.textures.exists(spec.key)) {
@@ -3239,6 +3300,9 @@ export class OceanScene extends Phaser.Scene {
     this.updateMiningInteraction();
     if (this.zoneIndex === DRAGON_ZONE_INDEX) {
       this.ensureDragonVisual();
+    } else if (this.zoneIndex === SHIPWRECK_ZONE_INDEX) {
+      this.spawnTimer = 0;
+      for (const spec of SHIPWRECK_FISH) this.spawnOneFish(true, spec);
     } else {
       this.spawnFishWave(6);
     }
@@ -3471,10 +3535,13 @@ export class OceanScene extends Phaser.Scene {
         this.fireBullet();
       }
     }
+    this.refreshShipwreckPortal();
+    if (!heldByHelicoprion && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV) && this.useShipwreckPortal()) return;
     if (!heldByHelicoprion) {
       if (this.gamepad.firePressed || (this.gamepad.fireDown && this.autoFireEnabled && this.shootCooldown <= 0)) this.fireBullet();
       if (this.gamepad.justPressed(PAD.rb)) this.tryElectricShock();
       if (this.gamepad.justPressed(PAD.a)) {
+        if (this.shipwreckPortal.ready && this.useShipwreckPortal()) return;
         this.tryCollectNearbyFish();
         if (this.mx3Boss.talking) return;
       }

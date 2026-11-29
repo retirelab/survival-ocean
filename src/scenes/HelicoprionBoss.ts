@@ -137,8 +137,9 @@ export class HelicoprionBoss {
     private readonly host: HelicoprionHost,
   ) {}
 
-  load(save: HelicoprionSave | undefined) {
+  load(save: HelicoprionSave | undefined, shipwreckUnlocked = false) {
     this.state = restoreHelicoprion(save);
+    if (shipwreckUnlocked) this.state.shipwreckUnlocked = true;
   }
 
   snapshot(): HelicoprionSave {
@@ -148,6 +149,8 @@ export class HelicoprionBoss {
   get fighting() {
     return this.active && this.state.respawn <= 0 && this.state.hp > 0;
   }
+
+  get shipwreckUnlocked() { return this.state.shipwreckUnlocked === true; }
 
   get holdingPlayer() { return this.fighting && this.grip !== undefined; }
 
@@ -849,6 +852,7 @@ export class HelicoprionBoss {
       return true;
     }
     const done = (this.state.harvests ?? 0) + 1;
+    const wasUnlocked = this.shipwreckUnlocked;
     const reward = harvestHelicoprion(this.state);
     if (!reward) return true;
     this.host.addLoot(reward);
@@ -868,7 +872,7 @@ export class HelicoprionBoss {
       }
       this.showRespawnTimer();
     } else {
-      this.host.showNotice(`${reward} 획득! 갈무리 ${done}/${H.harvestCount}`);
+      this.host.showNotice(`${reward} 획득! 갈무리 ${done}/${H.harvestCount}${wasUnlocked ? '' : '\n난파선 틈에 거대한 회오리가 생겼어요!'}`);
       this.layoutCorpseText();
     }
     return true;

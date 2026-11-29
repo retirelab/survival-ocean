@@ -52,7 +52,11 @@ test('the grey corpse gives five harvests, then the boss starts its respawn time
   const boss = { ...newHelicoprion(), hp: 0 };
   assert.equal(helicoprionStatus(boss), 'dead');
   const rewards = [];
-  for (let i = 0; i < 5; i++) rewards.push(harvestHelicoprion(boss));
+  assert.equal(boss.shipwreckUnlocked, undefined);
+  rewards.push(harvestHelicoprion(boss));
+  assert.equal(boss.shipwreckUnlocked, true);
+  for (let i = 1; i < 5; i++) rewards.push(harvestHelicoprion(boss));
+  assert.equal(restoreHelicoprion(boss).shipwreckUnlocked, true);
   assert.deepEqual(rewards, ['헬리코프리온의 아래턱', '헬리코프리온의 살점', '헬리코프리온의 살점', '헬리코프리온의 비늘', '낡은 고대의 편지']);
   assert.deepEqual(rewards, [...HELICOPRION_HARVEST_REWARDS]);
   assert.equal(helicoprionStatus(boss), 'respawning');

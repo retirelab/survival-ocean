@@ -2,7 +2,8 @@ import { test, beforeEach } from 'node:test';
 import { craftOrEquip, damageEquippedSubmarine, emptyResources, repairSeconds } from '../.test-build/Submarines.js';
 import assert from 'node:assert/strict';
 import { FIRST_GLACIAL_PASSAGE, SECOND_GLACIAL_PASSAGE } from '../.test-build/GlacialPassages.js';
-import { readSave, writeSave, isSaveGame, resolveProgress, SAVE_KEY, MAX_ZONE_INDEX } from '../.test-build/SaveGame.js';
+import { SHIPWRECK_ZONE_INDEX, newHelicoprion } from '../.test-build/Helicoprion.js';
+import { readSave, writeSave, isSaveGame, resolveProgress, restoreShipwreckAccess, SAVE_KEY, MAX_ZONE_INDEX } from '../.test-build/SaveGame.js';
 
 const sample = () => ({
   version: 1, savedAt: 1794772800000, zoneIndex: 3, level: 20,
@@ -31,6 +32,23 @@ test('round trip preserves progress, resources, timers and upgrade choices', () 
   data.menu = { stage: 2, upgrading: true, nextZone: 2, spawnY: 0.07 };
   assert.equal(writeSave(data), true);
   assert.deepEqual(readSave().data.menu, data.menu);
+});
+test('shipwreck saves round trip and earlier harvests restore access', () => {
+  const data = sample();
+  assert.equal(restoreShipwreckAccess(data), false);
+  data.helicoprion = { ...newHelicoprion(), hp: 0, harvests: 1 };
+  assert.equal(restoreShipwreckAccess(data), true);
+  data.helicoprion = newHelicoprion();
+  data.dragonLoot.push('헬리코프리온의 아래턱');
+  assert.equal(restoreShipwreckAccess(data), true);
+  data.dragonLoot.pop();
+  data.helicoprion.shipwreckUnlocked = true;
+  data.zoneIndex = SHIPWRECK_ZONE_INDEX;
+  assert.equal(writeSave(data), true);
+  assert.deepEqual(readSave().data, data);
+  assert.equal(restoreShipwreckAccess(readSave().data), true);
+  data.helicoprion.shipwreckUnlocked = 'true';
+  assert.equal(isSaveGame(data), false);
 });
 test('corrupt and future saves are reported and preserved', () => {
   for (const raw of ['{broken', 'null', '[]', '{}', JSON.stringify({ ...sample(), version: 2 })]) {
