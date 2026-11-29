@@ -218,18 +218,29 @@ const MINERAL_ICONS: Partial<Record<MineralType, string>> = {
   그라시스메탈: 'ore-glacis-metal', 레인보우크리스탈: 'ore-rainbow-crystal', '슈퍼 루비': 'ore-super-ruby',
   '슈퍼 사파이어': 'ore-super-sapphire', '슈퍼 토파즈': 'ore-super-topaz',
 };
-/** 구역별 광석바위 위치(화면 비율)와 HUD 이름 */
-const ORE_LAYOUT: Record<number, Partial<Record<OreNode['id'], { pos: [number, number]; label: string }>>> = {
+/** 구역별 광석바위 위치와 HUD 이름. 저장 파일의 바위 ID는 그대로 사용합니다. */
+const ORE_LAYOUT: Record<number, Partial<Record<OreNode['id'], { side: 'left' | 'right'; y: number; label: string }>>> = {
   1: {
-    upper: { pos: [0.76, 0.36], label: '오른쪽 위' }, lower: { pos: [0.22, 0.62], label: '왼쪽 아래' },
-    upper_left: { pos: [0.22, 0.36], label: '왼쪽 위' }, lower_right: { pos: [0.76, 0.62], label: '오른쪽 아래' },
+    upper: { side: 'right', y: 0.24, label: '오른쪽 위' },
+    lower: { side: 'left', y: 0.64, label: '왼쪽 아래' },
+    upper_left: { side: 'left', y: 0.24, label: '왼쪽 위' },
+    lower_right: { side: 'right', y: 0.64, label: '오른쪽 아래' },
   },
   5: {
-    uw2_a: { pos: [0.82, 0.24], label: '오른쪽 위' }, uw2_b: { pos: [0.16, 0.7], label: '왼쪽 아래' },
-    uw2_c: { pos: [0.46, 0.84], label: '가운데 아래' }, uw2_d: { pos: [0.5, 0.3], label: '가운데 위' },
+    uw2_a: { side: 'right', y: 0.18, label: '오른쪽 맨 위' },
+    uw2_b: { side: 'right', y: 0.67, label: '오른쪽 중하단' },
+    uw2_c: { side: 'right', y: 0.84, label: '오른쪽 맨 아래' },
+    uw2_d: { side: 'right', y: 0.34, label: '오른쪽 중상단' },
   },
 };
-const ORE_ZONES = Object.keys(ORE_LAYOUT).map(Number);
+const ORE_CRYSTAL_GLINTS = [
+  { x: -0.36, y: -0.11, color: 0x7aefff },
+  { x: -0.05, y: -0.40, color: 0xd6a9ff },
+  { x: 0.34, y: -0.23, color: 0xff8ba6 },
+  { x: 0.37, y: 0.01, color: 0xffcb78 },
+  { x: 0.13, y: -0.13, color: 0x79fcb1 },
+] as const;
+
 const UPGRADE_TITLES = [
   { name: '기본', medal: '🔵', border: 0x0ea5e9, text: '#7dd3fc' },
   { name: 'BRONZE', medal: '🥉', border: 0xb87333, text: '#fdba74' },
@@ -340,6 +351,8 @@ export class OceanScene extends Phaser.Scene {
   private mineBtnBg!: Phaser.GameObjects.Rectangle;
   private mineBtnText!: Phaser.GameObjects.Text;
   private oreNodes: OreNode[] = [];
+  private oreSprites = new Map<OreNode['id'], Phaser.GameObjects.Image>();
+  private oreGlints!: Phaser.GameObjects.Graphics;
   private nearbyOre?: OreNode;
   private mineralInventory = Object.fromEntries(ALL_MINERALS.map(name => [name, 0])) as Record<MineralType, number>;
 
@@ -429,6 +442,8 @@ export class OceanScene extends Phaser.Scene {
     for (const key of new Set(Object.values(MINERAL_ICONS))) this.load.image(key, `assets/items/${key}.png`);
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
     this.load.image('suspicious-grass', 'assets/items/suspicious-grass.png');
+    this.load.image('ore-boulder', 'assets/items/ore-boulder.webp');
+    this.load.image('ore-boulder-depleted', 'assets/items/ore-boulder-depleted.webp');
     this.load.image('nest-shipwreck', 'assets/backgrounds/nest-shipwreck.webp');
     ZoneScenery.preload(this, ZONES.map(zone => zone.background));
     for (const { key } of SHIPWRECK_FISH) {
@@ -448,6 +463,8 @@ export class OceanScene extends Phaser.Scene {
     this.zoneScenery = new ZoneScenery(this);
     this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setDepth(-10).setOrigin(0.5, 1).setAlpha(0.87).setVisible(false);
     this.decoGraphics = this.add.graphics();
+    this.oreGlints = this.add.graphics().setDepth(2);
+    this.oreSprites = new Map(ORE_IDS.map(id => [id, this.add.image(0, 0, 'ore-boulder').setVisible(false)]));
     this.shipwreckPortal = new ShipwreckPortal(this);
     this.grassImages = [0, 1, 2].map(() => this.add.image(0, 0, 'suspicious-grass').setOrigin(0.5, 1).setVisible(false));
 
@@ -2246,11 +2263,7 @@ export class OceanScene extends Phaser.Scene {
     this.shipwreckPortal.hide();
     this.decoGraphics.clear();
 
-    if (ORE_LAYOUT[this.zoneIndex]) {
-      this.ensureOreNodes();
-      this.layoutOreNodes(width, height);
-      for (const ore of this.zoneOres()) this.drawOreNode(ore);
-    }
+    this.layoutOreNodes(width, height);
 
     const g = this.decoGraphics;
     if (this.zoneIndex === DRAGON_ZONE_INDEX) {
@@ -2376,12 +2389,26 @@ export class OceanScene extends Phaser.Scene {
   }
 
   private layoutOreNodes(width: number, height: number) {
+    for (const sprite of this.oreSprites.values()) sprite.setVisible(false);
+    this.oreGlints.clear();
+    const layout = ORE_LAYOUT[this.zoneIndex];
+    if (!layout) return;
+
+    this.ensureOreNodes();
+    const rockWidth = Math.min(104, width * 0.26, height * 0.19);
+    const inset = Math.max(48, rockWidth * 0.51 + 3);
     for (const ore of this.oreNodes) {
-      const zone = ORE_ZONES.find(z => ORE_LAYOUT[z][ore.id]);
-      const layout = zone !== undefined ? ORE_LAYOUT[zone][ore.id] : undefined;
-      if (!layout) continue;
-      ore.x = width * layout.pos[0];
-      ore.y = height * layout.pos[1];
+      const spot = layout[ore.id];
+      const sprite = this.oreSprites.get(ore.id);
+      if (!spot || !sprite) continue;
+
+      ore.x = spot.side === 'left' ? inset : width - inset;
+      ore.y = spot.y * height;
+      sprite.setTexture(ore.remaining > 0 ? 'ore-boulder' : 'ore-boulder-depleted')
+        .setPosition(ore.x, ore.y)
+        .setScale(rockWidth / sprite.width)
+        .setFlipX(spot.side === 'left' || ore.id === 'uw2_b' || ore.id === 'uw2_d')
+        .setVisible(true);
     }
   }
 
@@ -2391,24 +2418,22 @@ export class OceanScene extends Phaser.Scene {
     return layout ? this.oreNodes.filter(ore => layout[ore.id]) : [];
   }
 
-  private drawOreNode(ore: OreNode) {
-    const g = this.decoGraphics;
-    const exhausted = ore.remaining <= 0;
-    const rockColor = exhausted ? 0x4b5563 : 0x172033;
-    g.fillStyle(0x020617, 0.95);
-    g.fillTriangle(ore.x - 38, ore.y + 28, ore.x - 8, ore.y - 38, ore.x + 38, ore.y + 28);
-    g.fillStyle(rockColor, 1);
-    g.fillTriangle(ore.x - 31, ore.y + 22, ore.x - 6, ore.y - 30, ore.x + 31, ore.y + 22);
-    if (!exhausted) {
-      const chips = [
-        { dx: -15, dy: 6, color: 0x67e8f9 },
-        { dx: 1, dy: -12, color: 0xe11d48 },
-        { dx: 15, dy: 7, color: 0x2563eb },
-        { dx: -2, dy: 13, color: 0xf59e0b },
-      ];
-      for (const chip of chips) {
-        g.fillStyle(chip.color, 1);
-        g.fillCircle(ore.x + chip.dx, ore.y + chip.dy, 6);
+  private updateOreGlints() {
+    if (!ORE_LAYOUT[this.zoneIndex]) return;
+    const g = this.oreGlints.clear();
+    for (const [index, ore] of this.zoneOres().entries()) {
+      const sprite = this.oreSprites.get(ore.id);
+      if (ore.remaining <= 0 || !sprite?.visible) continue;
+      for (const [facet, glint] of ORE_CRYSTAL_GLINTS.entries()) {
+        const wave = (Math.sin(this.gameClock * 2.7 + index * 1.4 + facet * 2.1) + 1) / 2;
+        const shine = wave ** 5;
+        const x = ore.x + glint.x * sprite.displayWidth * (sprite.flipX ? -1 : 1);
+        const y = ore.y + glint.y * sprite.displayHeight;
+        const size = (0.018 + shine * 0.045) * sprite.displayWidth;
+        g.fillStyle(glint.color, 0.15 + shine * 0.22).fillCircle(x, y, size);
+        g.fillStyle(0xf8fafc, 0.15 + shine * 0.78);
+        g.fillEllipse(x, y, size * 1.8, 1.4);
+        g.fillEllipse(x, y, 1.4, size * 2.15);
       }
     }
   }
@@ -3294,6 +3319,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.fleet.equipped === 'sturdy' && this.armorRemaining > 0)
       this.armorGraphics.lineStyle(3, 0xcbd5e1, 0.85).strokeCircle(this.player.x, this.player.y, 36);
     this.updateOreRespawns(rawDt);
+    this.updateOreGlints();
 
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
     if (this.fleet.equipped !== 'baby_dragon' && this.autoFireEnabled && this.shootHolding && this.shootCooldown <= 0) {
