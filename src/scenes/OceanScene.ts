@@ -1,3 +1,5 @@
+import { MechadionBoss } from './MechadionBoss';
+import { mechadionUnlocked } from '../game/Mechadion';
 import { BaseEntranceBoss } from './BaseEntranceBoss';
 import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked } from '../game/BaseEntrance';
 import { MX3Boss } from './MX3Boss';
@@ -415,6 +417,7 @@ export class OceanScene extends Phaser.Scene {
   private abyssDragon!: AbyssDragonBoss;
   private mx3Boss!: MX3Boss;
   private baseEntrance!: BaseEntranceBoss;
+  private mechadion!: MechadionBoss;
   private snowSlow = 0;
   private auraTimer = 0;
 
@@ -482,6 +485,7 @@ export class OceanScene extends Phaser.Scene {
     this.load.image('water_dragon_skull', `${assetBase}/water-dragon-skull.png`);
     this.load.image('water_dragon_scales', `${assetBase}/water-dragon-scales.png`);
     HelicoprionBoss.preload(this);
+    MechadionBoss.preload(this);
     AbyssDragonBoss.preload(this);
     for (const key of new Set(Object.values(MINERAL_ICONS))) this.load.image(key, `assets/items/${key}.png`);
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
@@ -703,11 +707,7 @@ export class OceanScene extends Phaser.Scene {
 
     this.baseEntrance = new BaseEntranceBoss(this, this.audio, {
       door: () => this.zoneScenery.backdropPoint(0.29, 0.54) ?? { x: this.scale.width * 0.35, y: this.scale.height * 0.54 },
-      targets: () => [
-        { pilot: 0, x: this.player.x, y: this.player.y },
-        ...this.guests.flatMap((guest, i) => this.inputForPilot(i + 1)
-          ? [{ pilot: i + 1, x: guest.body.x, y: guest.body.y }] : []),
-      ],
+      targets: () => this.combatTargets(),
       damage: (pilot, amount, label, hazard) => {
         if (pilot === 0) {
           if (hazard === 'snow') this.snowSlow = 2.8;
@@ -721,16 +721,21 @@ export class OceanScene extends Phaser.Scene {
           this.damageGuest(guest, amount);
         }
       },
-      stopInput: () => {
-        this.resetHeldInput();
-        for (const bullet of this.bullets) bullet.gfx.destroy();
-        this.bullets = [];
+      stopInput: () => this.clearBossInput(),
+      phaseChanged: () => this.saveBossProgress(),
+    });
+    this.mechadion = new MechadionBoss(this, this.audio, {
+      targets: () => this.combatTargets(),
+      damage: (pilot, amount, label, fixed) => {
+        if (pilot === 0) this.damagePlayer(amount, label, false, Boolean(fixed), fixed);
+        else {
+          const guest = this.guests[pilot - 1];
+          if (guest) this.damageGuest(guest, amount, fixed);
+        }
       },
-      phaseChanged: () => {
-        if (this.dualControllers.length) return;
-        const data = this.captureSave();
-        if (writeSave(data)) this.savedGame = { data, error: null };
-      },
+      stopInput: () => this.clearBossInput(),
+      notice: message => this.showNotice(message),
+      save: () => this.saveBossProgress(),
     });
 
     this.pauseControls = new PauseControls({
@@ -799,6 +804,7 @@ export class OceanScene extends Phaser.Scene {
       this.game.events.off(Phaser.Core.Events.PRE_STEP, this.pollGamepad, this);
       this.mx3Boss.leave();
       this.baseEntrance.leave();
+      this.mechadion.leave();
       this.bagAquarium?.destroy();
       this.submarinePanel?.destroy();
       this.pauseControls?.destroy();
@@ -1017,6 +1023,26 @@ export class OceanScene extends Phaser.Scene {
     this.voltCannon = undefined;
   }
 
+  private combatTargets() {
+    return [
+      { pilot: 0, x: this.player.x, y: this.player.y },
+      ...this.guests.flatMap((guest, i) => this.inputForPilot(i + 1)
+        ? [{ pilot: i + 1, x: guest.body.x, y: guest.body.y }] : []),
+    ];
+  }
+
+  private clearBossInput() {
+    this.resetHeldInput();
+    for (const bullet of this.bullets) bullet.gfx.destroy();
+    this.bullets = [];
+  }
+
+  private saveBossProgress() {
+    if (this.dualControllers.length) return;
+    const data = this.captureSave();
+    if (writeSave(data)) this.savedGame = { data, error: null };
+  }
+
   private captureSave(): SaveGame {
     const { width, height } = this.scale;
     return {
@@ -1038,6 +1064,7 @@ export class OceanScene extends Phaser.Scene {
       abyssDragon: this.abyssDragon.snapshot(),
       mx3: this.mx3Boss.snapshot(),
       baseEntrance: this.baseEntrance.snapshot(),
+      mechadion: this.mechadion.snapshot(),
       ores: this.oreNodes.map(ore => ({ id: ore.id, remaining: ore.remaining, respawn: ore.respawnRemaining })),
       crops: { ...this.cropInventory },
       grasses: this.grassStates.map(grass => ({ ...grass })),
@@ -1104,6 +1131,8 @@ export class OceanScene extends Phaser.Scene {
     this.mx3Boss.load(save.mx3);
     this.baseEntrance.leave();
     this.baseEntrance.load(save.baseEntrance);
+    this.mechadion.leave();
+    this.mechadion.load(save.mechadion);
     const { width, height } = this.scale;
     this.changeZone(save.zoneIndex, Phaser.Math.Clamp(save.player.y * height, 28, height - 28), false);
     this.player.x = Phaser.Math.Clamp(save.player.x * width, 24, width - 24);
@@ -1249,7 +1278,7 @@ export class OceanScene extends Phaser.Scene {
         return;
       }
 
-      if (this.baseEntrance.handlePointer(px, py)) return;
+      if (this.mechadion.handlePointer(px, py) || this.baseEntrance.handlePointer(px, py)) return;
       if (this.mx3Boss.handlePointer(px, py, Phaser.Math.Distance.Between(px, py, this.collectBtnBg.x, this.collectBtnBg.y) <= 38)) return;
       if (this.helicoprion.holdingPlayer) {
         if (Phaser.Math.Distance.Between(px, py, this.shootBtnBg.x, this.shootBtnBg.y) <= 48) this.helicoprion.escapePress();
@@ -2122,6 +2151,7 @@ export class OceanScene extends Phaser.Scene {
     this.abyssDragon?.layout(width, height);
     this.mx3Boss?.layout();
     this.baseEntrance?.layout();
+    this.mechadion?.layout();
     this.updateMiningInteraction();
     if (this.menuMode) this.rebuildMenu();
     if (this.guests.length) this.teleportGuests = true;
@@ -3274,7 +3304,8 @@ export class OceanScene extends Phaser.Scene {
     }
     if (this.zoneIndex === NEST_ZONE_INDEX) return this.helicoprion.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === ABYSS_ZONE_INDEX) return this.abyssDragon.hitSegment(ax, ay, bx, by, radius, damage);
-    if (this.zoneIndex === MX3_ZONE_INDEX) return this.mx3Boss.hitSegment(ax, ay, bx, by, radius, damage);
+    if (this.zoneIndex === MX3_ZONE_INDEX) return this.mechadion.hitSegment(ax, ay, bx, by, radius, damage) ||
+      this.mx3Boss.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === BASE_ENTRANCE_ZONE) return this.baseEntrance.hitSegment(ax, ay, bx, by, radius, damage);
     return false;
   }
@@ -3534,7 +3565,7 @@ export class OceanScene extends Phaser.Scene {
       return;
     }
     if (this.zoneIndex === MX3_ZONE_INDEX) {
-      if (!guest) this.mx3Boss.collect();
+      if (!guest && !this.mechadion.interact()) this.mx3Boss.collect();
       return;
     }
     if (this.bag.length >= this.maxBag) {
@@ -3615,11 +3646,11 @@ export class OceanScene extends Phaser.Scene {
     return closest;
   }
 
-  private damageGuest(pilot: GuestPilot, amount: number) {
-    if (pilot.invulnerable > 0) return;
+  private damageGuest(pilot: GuestPilot, amount: number, fixedDamage = false) {
+    if (pilot.invulnerable > 0 && !fixedDamage) return;
     if (pilot.equipped === 'sturdy') pilot.armor = COMBAT.armorSeconds;
     const defense = effectiveDefense(pilot.equipped, pilot.stats.defenseMultiplier, pilot.armor);
-    pilot.hp = Math.max(0, pilot.hp - Math.max(1, Math.ceil(amount / defense)));
+    pilot.hp = Math.max(0, pilot.hp - (fixedDamage ? amount : Math.max(1, Math.ceil(amount / defense))));
     pilot.invulnerable = 1;
     this.audio.playDamage();
     if (pilot.hp > 0) return;
@@ -3691,7 +3722,10 @@ export class OceanScene extends Phaser.Scene {
       this.helicoprionKnockback = undefined;
     }
     if (previousZoneIndex === ABYSS_ZONE_INDEX) this.abyssDragon.leave();
-    if (previousZoneIndex === MX3_ZONE_INDEX) this.mx3Boss.leave();
+    if (previousZoneIndex === MX3_ZONE_INDEX) {
+      this.mx3Boss.leave();
+      this.mechadion.leave();
+    }
     if (previousZoneIndex === BASE_ENTRANCE_ZONE) this.baseEntrance.leave();
     for (const f of this.fishList) {
       f.sprite.destroy();
@@ -3733,7 +3767,10 @@ export class OceanScene extends Phaser.Scene {
     );
     if (this.zoneIndex === NEST_ZONE_INDEX) this.helicoprion.enter();
     if (this.zoneIndex === ABYSS_ZONE_INDEX) this.abyssDragon.enter();
-    if (this.zoneIndex === MX3_ZONE_INDEX) this.mx3Boss.enter();
+    if (this.zoneIndex === MX3_ZONE_INDEX) {
+      this.mx3Boss.enter();
+      this.mechadion.enter(mechadionUnlocked(this.baseEntrance.snapshot()));
+    }
     if (this.zoneIndex === BASE_ENTRANCE_ZONE) this.baseEntrance.enter();
     this.updateHud();
   }
@@ -3813,6 +3850,15 @@ export class OceanScene extends Phaser.Scene {
       return;
     }
 
+    if (this.mechadion.locksInput) {
+      this.gamepad.blockFire();
+      this.gamepad.cancelMenuPress();
+      if (this.mechadion.talking && (this.gamepad.justPressed(PAD.a) ||
+          (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF)) ||
+          (this.keyEnter && Phaser.Input.Keyboard.JustDown(this.keyEnter)))) this.mechadion.interact();
+      this.mechadion.update(rawDt);
+      return;
+    }
     if (this.gamepad.menuTapped && this.submarinePanel?.show()) return;
     if (this.baseEntrance.talking) {
       this.gamepad.blockFire();
@@ -3970,7 +4016,7 @@ export class OceanScene extends Phaser.Scene {
     }
     this.refreshShipwreckPortal();
     if (!heldByHelicoprion && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV)) {
-      if (this.baseEntrance.interact() || this.useShipwreckPortal()) return;
+      if (this.mechadion.interact() || this.baseEntrance.interact() || this.useShipwreckPortal()) return;
     }
     if (!heldByHelicoprion) {
       if (this.gamepad.firePressed || (this.gamepad.fireDown && this.autoFireEnabled && this.shootCooldown <= 0)) this.fireBullet();
@@ -3978,7 +4024,7 @@ export class OceanScene extends Phaser.Scene {
       if (this.gamepad.justPressed(PAD.a)) {
         if (this.shipwreckPortal.ready && this.useShipwreckPortal()) return;
         this.tryCollectNearbyFish();
-        if (this.mx3Boss.talking || this.baseEntrance.talking) return;
+        if (this.mx3Boss.talking || this.baseEntrance.talking || this.mechadion.locksInput) return;
       }
       if (this.gamepad.menuLongPressed) this.emptyBagToTank();
       if (this.gamepad.justPressed(PAD.y)) {
@@ -3989,7 +4035,7 @@ export class OceanScene extends Phaser.Scene {
     if (!heldByHelicoprion && this.keyB && Phaser.Input.Keyboard.JustDown(this.keyB)) this.tryElectricShock();
     if (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF)) {
       this.tryCollectNearbyFish();
-      if (this.mx3Boss.talking || this.baseEntrance.talking) return;
+      if (this.mx3Boss.talking || this.baseEntrance.talking || this.mechadion.locksInput) return;
     }
     if (this.keyT && Phaser.Input.Keyboard.JustDown(this.keyT)) {
       this.emptyBagToTank();
@@ -4077,10 +4123,11 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex !== zoneBeforeBoss) return;
     this.mx3Boss.update(dt);
     this.baseEntrance.update(dt);
+    this.mechadion.update(dt);
     if (this.zoneIndex !== zoneBeforeBoss || this.mx3Boss.talking || this.baseEntrance.talking) return;
     this.updateShipWeapons(dt, rawDt);
-    if (!this.baseEntrance.talking) this.updateGuests(dt, rawDt);
-    if (this.baseEntrance.talking) return;
+    if (!this.baseEntrance.talking && !this.mechadion.locksInput) this.updateGuests(dt, rawDt);
+    if (this.baseEntrance.talking || this.mechadion.locksInput) return;
 
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
@@ -4122,7 +4169,10 @@ export class OceanScene extends Phaser.Scene {
         if (this.baseEntrance.talking) return;
         hit = true;
       }
-      if (this.zoneIndex === MX3_ZONE_INDEX && this.mx3Boss.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) hit = true;
+      if (this.zoneIndex === MX3_ZONE_INDEX && this.damageBossesOnSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) {
+        if (this.mechadion.locksInput) return;
+        hit = true;
+      }
       let directFish: FishEntity | undefined;
       for (const fish of this.fishList) {
         if (hit) break;

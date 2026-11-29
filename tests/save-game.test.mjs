@@ -23,6 +23,17 @@ beforeEach(() => {
   globalThis.localStorage = { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value) };
 });
 
+test('final boss progress requires all three elemental submarines to have retreated', () => {
+  const data = { ...sample(), zoneIndex: 10, mx3: { phase: 'cleared', line: 0, hp: 0, choice: 0 },
+    mechadion: { phase: 'fight', line: 0, hp: 6800, parts: [0, 0, 0] } };
+  assert.equal(writeSave(data), false);
+  data.baseEntrance = { phase: 'outro', line: 0, hp: [0, 0, 0] };
+  assert.equal(writeSave(data), false);
+  data.baseEntrance.phase = 'cleared';
+  assert.equal(writeSave(data), true);
+  assert.deepEqual(readSave().data, data);
+});
+
 test('empty slot is distinct from an unreadable save', () => {
   assert.deepEqual(readSave(), { data: null, error: null });
 });

@@ -1,3 +1,4 @@
+import { isMechadionSave, mechadionUnlocked, type MechadionSave } from './Mechadion.js';
 import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked, isBaseEntranceSave, type BaseEntranceSave } from './BaseEntrance.js';
 import { normalizeFleet, BASE_MINERALS, RARE_MINERALS, type FleetState } from './Submarines.js';
 import { HELICOPRION_HARVEST_REWARDS, SHIPWRECK_ZONE_INDEX, isHelicoprionSave, type HelicoprionSave } from './Helicoprion.js';
@@ -32,6 +33,7 @@ export interface SaveGame {
   abyssDragon?: AbyssDragonSave;
   mx3?: MX3Save;
   baseEntrance?: BaseEntranceSave;
+  mechadion?: MechadionSave;
   /** 수상한 풀에서 수확한 작물(예전 저장에는 없음) */
   crops?: Partial<Record<CropName, number>>;
   /** 수상한 풀 수확 상태(예전 저장에는 없음) */
@@ -75,6 +77,8 @@ export function isSaveGame(value: unknown): value is SaveGame {
   if (value.baseEntrance !== undefined && !isBaseEntranceSave(value.baseEntrance)) return false;
   if ((value.zoneIndex === BASE_ENTRANCE_ZONE || (value.baseEntrance?.phase ?? 'idle') !== 'idle') &&
       !baseEntranceUnlocked(value.mx3)) return false;
+  if (value.mechadion !== undefined && (!isMechadionSave(value.mechadion) ||
+      (value.mechadion.phase !== 'idle' && !mechadionUnlocked(value.baseEntrance)))) return false;
   if (value.abyssDragon !== undefined && !isAbyssDragonSave(value.abyssDragon)) return false;
   if (value.crops !== undefined && !isCropInventory(value.crops)) return false;
   if (value.grasses !== undefined && !isGrassSave(value.grasses)) return false;

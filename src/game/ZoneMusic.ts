@@ -20,6 +20,7 @@ export const BOSS_TRACKS = {
   helicoprion: 'serrated_mandibles.mp3',
   mx3: 'mx3_battle.mp3',
   baseEntrance: 'base-entrance-battle.mp3',
+  mechadion: 'the_sunken_throne.mp3',
   /** 열수분출공층에서 진화한 수룡과 싸우는 동안 */
   abyssDragon: 'the_sunken_throne.mp3',
 } as const;
