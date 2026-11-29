@@ -12,12 +12,14 @@ export const ZONE_TRACKS = [
   'light_through_the_fissure.mp3', // 9 빙하수 골짜기 복도 2
   'current_and_stone.mp3', // 10 지하세계 3층
   'current_and_stone.mp3', // 11 난파선 내부
+  'pressure_and_salt.mp3', // 12 비밀기지 현관문 앞
 ] as const;
 
 /** 보스전 동안 구역 곡 대신 재생하는 곡 */
 export const BOSS_TRACKS = {
   helicoprion: 'serrated_mandibles.mp3',
   mx3: 'mx3_battle.mp3',
+  baseEntrance: 'base-entrance-battle.mp3',
   /** 열수분출공층에서 진화한 수룡과 싸우는 동안 */
   abyssDragon: 'the_sunken_throne.mp3',
 } as const;

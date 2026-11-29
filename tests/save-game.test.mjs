@@ -1,3 +1,4 @@
+import { BASE_ENTRANCE_ZONE } from '../.test-build/BaseEntrance.js';
 import { test, beforeEach } from 'node:test';
 import { craftOrEquip, damageEquippedSubmarine, emptyResources, repairSeconds } from '../.test-build/Submarines.js';
 import assert from 'node:assert/strict';
@@ -130,6 +131,11 @@ test('post-dragon depths and expanded levels can be saved and loaded', () => {
   for (const zoneIndex of [4, 5, 7, FIRST_GLACIAL_PASSAGE, SECOND_GLACIAL_PASSAGE, MAX_ZONE_INDEX]) {
     const data = { ...sample(), zoneIndex, level: 40,
       progress: { maxLevelExpanded: true, dragonPassUnlocked: true } };
+    if (zoneIndex === BASE_ENTRANCE_ZONE) {
+      assert.equal(writeSave(data), false, 'M-X 3 must be defeated first');
+      data.mx3 = { phase: 'cleared', hp: 0, line: 0, choice: 0 };
+      data.baseEntrance = { phase: 'fight', hp: [0, 1200, 3400], line: 0 };
+    }
     assert.equal(writeSave(data), true, `zone ${zoneIndex}`);
     assert.deepEqual(readSave().data, data);
   }

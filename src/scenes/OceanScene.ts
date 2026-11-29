@@ -1,3 +1,5 @@
+import { BaseEntranceBoss } from './BaseEntranceBoss';
+import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked } from '../game/BaseEntrance';
 import { MX3Boss } from './MX3Boss';
 import { MX3, MX3_ZONE_INDEX } from '../game/MX3';
 import Phaser from 'phaser';
@@ -36,6 +38,7 @@ interface ZoneConfig {
   topColor: number;
   bottomColor: number;
   background: string;
+  backgroundFocusX?: number;
 }
 
 interface FishSpec {
@@ -102,6 +105,8 @@ interface GuestPilot {
   shockCooldown: number;
   rainbowTimer: number;
   armor: number;
+  slow: number;
+  stun: number;
   wasFiring: boolean;
   aim: { x: number; y: number };
 }
@@ -138,6 +143,7 @@ const ZONES: ZoneConfig[] = [
   { id: SECOND_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 2', minDepth: 450, maxDepth: 500, reqLevel: 18, topColor: 0x123b59, bottomColor: 0x092e51, background: 'glacial-passage-two' },
   { id: MX3_ZONE_INDEX, name: '지하세계 3층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1e43, bottomColor: 0x111125, background: 'underworld-three' },
   { id: SHIPWRECK_ZONE_INDEX, name: '난파선 내부', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x101f24, bottomColor: 0x17120e, background: 'shipwreck-interior' },
+  { id: BASE_ENTRANCE_ZONE, name: '비밀기지 현관문 앞', minDepth: 20, maxDepth: 95, reqLevel: 1, topColor: 0x071922, bottomColor: 0x041015, background: 'base-entrance', backgroundFocusX: 0.35 },
 ];
 
 const SHALLOW_FISH: FishSpec[] = [
@@ -408,6 +414,8 @@ export class OceanScene extends Phaser.Scene {
   private helicoprion!: HelicoprionBoss;
   private abyssDragon!: AbyssDragonBoss;
   private mx3Boss!: MX3Boss;
+  private baseEntrance!: BaseEntranceBoss;
+  private snowSlow = 0;
   private auraTimer = 0;
 
   private menuMode: MenuMode = null;
@@ -688,8 +696,40 @@ export class OceanScene extends Phaser.Scene {
         const data = this.captureSave();
         const saved = !this.dualControllers.length && writeSave(data);
         if (saved) this.savedGame = { data, error: null };
-        this.showNotice(`M-X 3 격파! ${items.join(' · ')} 획득${saved || this.dualControllers.length ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인하세요.'}`);
+        this.showNotice(`M-X 3 격파! ${items.join(' · ')} 획득\n초심층 왼쪽에 비밀기지로 가는 길이 열렸어요.${saved || this.dualControllers.length ? '' : '\n자동 저장 실패. 브라우저 저장 설정을 확인하세요.'}`);
         this.updateHud();
+      },
+    });
+
+    this.baseEntrance = new BaseEntranceBoss(this, this.audio, {
+      door: () => this.zoneScenery.backdropPoint(0.29, 0.54) ?? { x: this.scale.width * 0.35, y: this.scale.height * 0.54 },
+      targets: () => [
+        { pilot: 0, x: this.player.x, y: this.player.y },
+        ...this.guests.flatMap((guest, i) => this.inputForPilot(i + 1)
+          ? [{ pilot: i + 1, x: guest.body.x, y: guest.body.y }] : []),
+      ],
+      damage: (pilot, amount, label, hazard) => {
+        if (pilot === 0) {
+          if (hazard === 'snow') this.snowSlow = 2.8;
+          if (hazard === 'shock' && this.playerInvuln <= 0) this.playerParalysis = Math.max(this.playerParalysis, 0.7);
+          this.damagePlayer(amount, label);
+        } else {
+          const guest = this.guests[pilot - 1];
+          if (!guest) return;
+          if (hazard === 'snow') guest.slow = 2.8;
+          if (hazard === 'shock' && guest.invulnerable <= 0) guest.stun = Math.max(guest.stun, 0.7);
+          this.damageGuest(guest, amount);
+        }
+      },
+      stopInput: () => {
+        this.resetHeldInput();
+        for (const bullet of this.bullets) bullet.gfx.destroy();
+        this.bullets = [];
+      },
+      phaseChanged: () => {
+        if (this.dualControllers.length) return;
+        const data = this.captureSave();
+        if (writeSave(data)) this.savedGame = { data, error: null };
       },
     });
 
@@ -758,6 +798,7 @@ export class OceanScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown', unlockAudio);
       this.game.events.off(Phaser.Core.Events.PRE_STEP, this.pollGamepad, this);
       this.mx3Boss.leave();
+      this.baseEntrance.leave();
       this.bagAquarium?.destroy();
       this.submarinePanel?.destroy();
       this.pauseControls?.destroy();
@@ -996,6 +1037,7 @@ export class OceanScene extends Phaser.Scene {
       helicoprion: this.helicoprion.snapshot(),
       abyssDragon: this.abyssDragon.snapshot(),
       mx3: this.mx3Boss.snapshot(),
+      baseEntrance: this.baseEntrance.snapshot(),
       ores: this.oreNodes.map(ore => ({ id: ore.id, remaining: ore.remaining, respawn: ore.respawnRemaining })),
       crops: { ...this.cropInventory },
       grasses: this.grassStates.map(grass => ({ ...grass })),
@@ -1060,6 +1102,8 @@ export class OceanScene extends Phaser.Scene {
     this.abyssDragon.load(save.abyssDragon);
     this.mx3Boss.leave();
     this.mx3Boss.load(save.mx3);
+    this.baseEntrance.leave();
+    this.baseEntrance.load(save.baseEntrance);
     const { width, height } = this.scale;
     this.changeZone(save.zoneIndex, Phaser.Math.Clamp(save.player.y * height, 28, height - 28), false);
     this.player.x = Phaser.Math.Clamp(save.player.x * width, 24, width - 24);
@@ -1205,6 +1249,7 @@ export class OceanScene extends Phaser.Scene {
         return;
       }
 
+      if (this.baseEntrance.handlePointer(px, py)) return;
       if (this.mx3Boss.handlePointer(px, py, Phaser.Math.Distance.Between(px, py, this.collectBtnBg.x, this.collectBtnBg.y) <= 38)) return;
       if (this.helicoprion.holdingPlayer) {
         if (Phaser.Math.Distance.Between(px, py, this.shootBtnBg.x, this.shootBtnBg.y) <= 48) this.helicoprion.escapePress();
@@ -1523,7 +1568,7 @@ export class OceanScene extends Phaser.Scene {
       return {
         body, ship, label, equipped: 'basic', stats: newUpgradeStats(), ranks: newRanks(),
         hp: this.maxHp, invulnerable: 1, cooldown: 0, held: 0, wasFiring: false, aim: { x: 1, y: 0 },
-        cannon: 0, shockCooldown: 0, rainbowTimer: COMBAT.rainbowRegenSeconds, armor: 0,
+        cannon: 0, shockCooldown: 0, rainbowTimer: COMBAT.rainbowRegenSeconds, armor: 0, slow: 0, stun: 0,
       };
     });
     this.placeGuestsNearHost();
@@ -1563,6 +1608,8 @@ export class OceanScene extends Phaser.Scene {
       pilot.cooldown = Math.max(0, pilot.cooldown - rawDt);
       pilot.shockCooldown = Math.max(0, pilot.shockCooldown - rawDt);
       pilot.armor = Math.max(0, pilot.armor - rawDt);
+      pilot.slow = Math.max(0, pilot.slow - rawDt);
+      pilot.stun = Math.max(0, pilot.stun - rawDt);
       if (pilot.stats.regenInterval) {
         pilot.stats.regenTimer -= rawDt;
         if (pilot.stats.regenTimer <= 0) {
@@ -1577,7 +1624,7 @@ export class OceanScene extends Phaser.Scene {
           pilot.hp = Math.min(this.maxHp, pilot.hp + COMBAT.rainbowRegenAmount);
         }
       }
-      if (controls) this.updateGuestControls(pilot, controls, dt, rawDt);
+      if (controls && pilot.stun <= 0) this.updateGuestControls(pilot, controls, dt * (pilot.slow > 0 ? 0.5 : 1), rawDt);
       else { pilot.held = 0; pilot.wasFiring = false; pilot.cannon = 0; }
       pilot.label.setPosition(pilot.body.x, pilot.body.y - 29)
         .setText(`${index + 2}P · ${pilot.hp}/${this.maxHp}${controls ? '' : ' · A로 재연결'}`);
@@ -2074,6 +2121,7 @@ export class OceanScene extends Phaser.Scene {
     this.helicoprion?.layout(width, height);
     this.abyssDragon?.layout(width, height);
     this.mx3Boss?.layout();
+    this.baseEntrance?.layout();
     this.updateMiningInteraction();
     if (this.menuMode) this.rebuildMenu();
     if (this.guests.length) this.teleportGuests = true;
@@ -2631,7 +2679,7 @@ export class OceanScene extends Phaser.Scene {
 
     const nest = this.zoneIndex === NEST_ZONE_INDEX;
     const passageWalls = GLACIAL_PASSAGE_WALLS[this.zoneIndex];
-    this.zoneScenery.show(zone.background, width, height, nest ? 'sediment' : passageWalls ? 'ice' : undefined);
+    this.zoneScenery.show(zone.background, width, height, nest ? 'sediment' : passageWalls ? 'ice' : undefined, zone.backgroundFocusX);
     this.ventBubbles.clear();
     this.ventMouth = this.zoneIndex === ABYSS_ZONE_INDEX ? this.zoneScenery.backdropPoint(0.49, 0.46) : undefined;
     this.nestShipwreck.setVisible(nest);
@@ -2641,7 +2689,10 @@ export class OceanScene extends Phaser.Scene {
     this.layoutOreNodes(width, height);
 
     const g = this.decoGraphics;
-    if (this.zoneIndex === DRAGON_ZONE_INDEX) {
+    if (this.zoneIndex === 0 && baseEntranceUnlocked(this.mx3Boss.snapshot())) {
+      g.fillStyle(0x67e8f9, 0.24).fillCircle(15, height * 0.54, 17);
+      g.fillStyle(0xa5f3fc, 0.9).fillTriangle(6, height * 0.54, 24, height * 0.54 - 9, 24, height * 0.54 + 9);
+    } else if (this.zoneIndex === DRAGON_ZONE_INDEX) {
       g.fillStyle(0xef4444, 0.19).fillCircle(width - 50, height - 24, 22);
       g.fillStyle(0xf87171, 0.8).fillCircle(width - 50, height - 24, 8);
     } else if (this.zoneIndex === GLACIAL_ZONE_INDEX) {
@@ -3224,6 +3275,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === NEST_ZONE_INDEX) return this.helicoprion.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === ABYSS_ZONE_INDEX) return this.abyssDragon.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === MX3_ZONE_INDEX) return this.mx3Boss.hitSegment(ax, ay, bx, by, radius, damage);
+    if (this.zoneIndex === BASE_ENTRANCE_ZONE) return this.baseEntrance.hitSegment(ax, ay, bx, by, radius, damage);
     return false;
   }
 
@@ -3477,6 +3529,10 @@ export class OceanScene extends Phaser.Scene {
   }
 
   private tryCollectNearbyFish(collector: { x: number; y: number } = this.player, guest = false) {
+    if (this.zoneIndex === BASE_ENTRANCE_ZONE) {
+      if (!guest) this.baseEntrance.interact();
+      return;
+    }
     if (this.zoneIndex === MX3_ZONE_INDEX) {
       if (!guest) this.mx3Boss.collect();
       return;
@@ -3577,6 +3633,7 @@ export class OceanScene extends Phaser.Scene {
     pilot.body.setPosition(this.player.x, this.player.y);
     pilot.invulnerable = 2;
     pilot.cannon = 0;
+    pilot.slow = pilot.stun = 0;
     this.showNotice(`${index + 2}P가 일반 잠수함으로 1P 근처에 복귀했어요.`);
   }
 
@@ -3606,6 +3663,7 @@ export class OceanScene extends Phaser.Scene {
     this.fleet = damageEquippedSubmarine(this.fleet);
     this.armorRemaining = 0;
     this.playerParalysis = 0;
+    this.snowSlow = 0;
     this.armorGraphics.clear();
     this.resetHeldInput();
     for (const bullet of this.bullets) bullet.gfx.destroy();
@@ -3634,14 +3692,15 @@ export class OceanScene extends Phaser.Scene {
     }
     if (previousZoneIndex === ABYSS_ZONE_INDEX) this.abyssDragon.leave();
     if (previousZoneIndex === MX3_ZONE_INDEX) this.mx3Boss.leave();
+    if (previousZoneIndex === BASE_ENTRANCE_ZONE) this.baseEntrance.leave();
     for (const f of this.fishList) {
       f.sprite.destroy();
       f.label.destroy();
     }
     this.fishList = [];
     this.zoneIndex = nextIndex;
-    if (this.guests.length) {
-      this.teleportGuests = true;
+    if (this.guests.length) this.teleportGuests = true;
+    if (this.guests.length || nextIndex === BASE_ENTRANCE_ZONE || previousZoneIndex === BASE_ENTRANCE_ZONE) {
       for (const bullet of this.bullets) bullet.gfx.destroy();
       this.bullets = [];
     }
@@ -3675,6 +3734,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === NEST_ZONE_INDEX) this.helicoprion.enter();
     if (this.zoneIndex === ABYSS_ZONE_INDEX) this.abyssDragon.enter();
     if (this.zoneIndex === MX3_ZONE_INDEX) this.mx3Boss.enter();
+    if (this.zoneIndex === BASE_ENTRANCE_ZONE) this.baseEntrance.enter();
     this.updateHud();
   }
 
@@ -3702,7 +3762,8 @@ export class OceanScene extends Phaser.Scene {
     const defense = effectiveDefense(this.fleet.equipped, this.defenseMultiplier, this.armorRemaining);
     const armorText = this.fleet.equipped === 'sturdy' && this.armorRemaining > 0 ? ` · 🛡️ ${Math.ceil(this.armorRemaining)}초` : '';
     const rapidText = this.fleet.equipped === 'baby_dragon' ? '브레스 연속 발사' : this.autoFireEnabled ? `난사×${this.rapidFireMultiplier}` : '난사 불가';
-    const paralysisText = this.playerParalysis > 0 ? ` · ⚡ 마비 ${Math.ceil(this.playerParalysis)}초` : '';
+    const paralysisText = this.playerParalysis > 0 ? ` · ⚡ 마비 ${Math.ceil(this.playerParalysis)}초`
+      : this.snowSlow > 0 ? ` · ❄️ 감속 ${Math.ceil(this.snowSlow)}초` : '';
     const speedText = this.bulletSpeedMultiplier < 1 ? ' · 총알 느림' : '';
     const regenText = this.regenAmount > 0 ? ` · 회복+${this.regenAmount}/${this.regenInterval}초` : '';
     this.statsText.setText(
@@ -3753,6 +3814,12 @@ export class OceanScene extends Phaser.Scene {
     }
 
     if (this.gamepad.menuTapped && this.submarinePanel?.show()) return;
+    if (this.baseEntrance.talking) {
+      this.gamepad.blockFire();
+      if (this.gamepad.justPressed(PAD.a) || (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF)) ||
+          (this.keyEnter && Phaser.Input.Keyboard.JustDown(this.keyEnter))) this.baseEntrance.interact();
+      return;
+    }
     if (this.mx3Boss.talking) {
       this.gamepad.blockFire();
       this.gamepad.cancelMenuPress();
@@ -3775,7 +3842,8 @@ export class OceanScene extends Phaser.Scene {
     if (!heldByHelicoprion) this.updateAimingInput();
     const dt = rawDt * (this.aiming ? 0.25 : 1);
     this.armorRemaining = Math.max(0, this.armorRemaining - rawDt);
-    const moveDt = Math.max(0, rawDt - this.playerParalysis) * (this.aiming ? 0.25 : 1);
+    const moveDt = Math.max(0, rawDt - this.playerParalysis) * (this.aiming ? 0.25 : 1) * (this.snowSlow > 0 ? 0.5 : 1);
+    this.snowSlow = Math.max(0, this.snowSlow - rawDt);
     this.playerParalysis = Math.max(0, this.playerParalysis - rawDt);
     this.shockCooldown = Math.max(0, this.shockCooldown - rawDt);
     this.armorGraphics.clear();
@@ -3901,14 +3969,16 @@ export class OceanScene extends Phaser.Scene {
       }
     }
     this.refreshShipwreckPortal();
-    if (!heldByHelicoprion && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV) && this.useShipwreckPortal()) return;
+    if (!heldByHelicoprion && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV)) {
+      if (this.baseEntrance.interact() || this.useShipwreckPortal()) return;
+    }
     if (!heldByHelicoprion) {
       if (this.gamepad.firePressed || (this.gamepad.fireDown && this.autoFireEnabled && this.shootCooldown <= 0)) this.fireBullet();
       if (this.gamepad.justPressed(PAD.rb)) this.tryElectricShock();
       if (this.gamepad.justPressed(PAD.a)) {
         if (this.shipwreckPortal.ready && this.useShipwreckPortal()) return;
         this.tryCollectNearbyFish();
-        if (this.mx3Boss.talking) return;
+        if (this.mx3Boss.talking || this.baseEntrance.talking) return;
       }
       if (this.gamepad.menuLongPressed) this.emptyBagToTank();
       if (this.gamepad.justPressed(PAD.y)) {
@@ -3919,7 +3989,7 @@ export class OceanScene extends Phaser.Scene {
     if (!heldByHelicoprion && this.keyB && Phaser.Input.Keyboard.JustDown(this.keyB)) this.tryElectricShock();
     if (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF)) {
       this.tryCollectNearbyFish();
-      if (this.mx3Boss.talking) return;
+      if (this.mx3Boss.talking || this.baseEntrance.talking) return;
     }
     if (this.keyT && Phaser.Input.Keyboard.JustDown(this.keyT)) {
       this.emptyBagToTank();
@@ -3934,6 +4004,17 @@ export class OceanScene extends Phaser.Scene {
       const muted = this.audio.toggleMute();
       this.showNotice(muted ? '🔇 사운드 꺼짐 (M)' : '🔊 사운드 켜짐 (M)');
       if (!muted) this.audio.playCollect();
+    }
+
+    if (this.zoneIndex === 0 && this.player.x <= 26 && baseEntranceUnlocked(this.mx3Boss.snapshot())) {
+      this.player.x = width - 72;
+      this.changeZone(BASE_ENTRANCE_ZONE, height * 0.54);
+      return;
+    }
+    if (this.zoneIndex === BASE_ENTRANCE_ZONE && this.player.x >= width - 26 && !this.baseEntrance.exitLocked) {
+      this.player.x = 66;
+      this.changeZone(0, height * 0.54);
+      return;
     }
 
     const passageExit = glacialPassageExit(this.zoneIndex, this.player.x, this.player.y, width, height);
@@ -3995,9 +4076,11 @@ export class OceanScene extends Phaser.Scene {
     this.abyssDragon.update(dt);
     if (this.zoneIndex !== zoneBeforeBoss) return;
     this.mx3Boss.update(dt);
-    if (this.zoneIndex !== zoneBeforeBoss || this.mx3Boss.talking) return;
+    this.baseEntrance.update(dt);
+    if (this.zoneIndex !== zoneBeforeBoss || this.mx3Boss.talking || this.baseEntrance.talking) return;
     this.updateShipWeapons(dt, rawDt);
-    this.updateGuests(dt, rawDt);
+    if (!this.baseEntrance.talking) this.updateGuests(dt, rawDt);
+    if (this.baseEntrance.talking) return;
 
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
@@ -4032,6 +4115,11 @@ export class OceanScene extends Phaser.Scene {
       } else if (this.zoneIndex === NEST_ZONE_INDEX && this.helicoprion.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 6, b.damage)) {
         hit = true;
       } else if (this.zoneIndex === ABYSS_ZONE_INDEX && this.abyssDragon.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) {
+        hit = true;
+      }
+      if (this.zoneIndex === BASE_ENTRANCE_ZONE &&
+          this.baseEntrance.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) {
+        if (this.baseEntrance.talking) return;
         hit = true;
       }
       if (this.zoneIndex === MX3_ZONE_INDEX && this.mx3Boss.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) hit = true;

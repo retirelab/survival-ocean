@@ -39,11 +39,13 @@ export class ZoneScenery {
     };
   }
 
-  show(background: string, width: number, height: number, terrainTexture?: typeof TERRAIN_TEXTURES[number]) {
+  show(background: string, width: number, height: number, terrainTexture?: typeof TERRAIN_TEXTURES[number], focusX = 0.5) {
     const backdropKey = ZoneScenery.textureKey(background);
     this.backdrop.setTexture(backdropKey).setVisible(this.backdrop.texture.key === backdropKey);
-    this.backdrop.setPosition(width / 2, height / 2)
-      .setScale(Math.max(width / this.backdrop.width, height / this.backdrop.height));
+    this.backdrop.setScale(Math.max(width / this.backdrop.width, height / this.backdrop.height));
+    const surplus = Math.max(0, this.backdrop.displayWidth - width) / 2;
+    const shift = Phaser.Math.Clamp((0.5 - focusX) * this.backdrop.displayWidth, -surplus, surplus);
+    this.backdrop.setPosition(width / 2 + shift, height / 2);
 
     this.terrainShape.clear();
     this.terrain.setVisible(false);

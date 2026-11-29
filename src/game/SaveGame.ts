@@ -1,3 +1,4 @@
+import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked, isBaseEntranceSave, type BaseEntranceSave } from './BaseEntrance.js';
 import { normalizeFleet, BASE_MINERALS, RARE_MINERALS, type FleetState } from './Submarines.js';
 import { HELICOPRION_HARVEST_REWARDS, SHIPWRECK_ZONE_INDEX, isHelicoprionSave, type HelicoprionSave } from './Helicoprion.js';
 import { isMX3Save, type MX3Save } from './MX3.js';
@@ -7,7 +8,7 @@ import { isCookingSave, type CookingSave } from './Cooking.js';
 
 export const SAVE_KEY = 'survival-ocean.save.v1';
 /** 저장할 수 있는 가장 큰 구역 번호. */
-export const MAX_ZONE_INDEX = SHIPWRECK_ZONE_INDEX;
+export const MAX_ZONE_INDEX = BASE_ENTRANCE_ZONE;
 export const BASE_MAX_LEVEL = 20;
 export const EXPANDED_MAX_LEVEL = 40;
 /** 강화 메뉴 단계(기본~GOLD)와 수룡 구역 번호. 강화 단계는 0~3까지만 존재합니다. */
@@ -30,6 +31,7 @@ export interface SaveGame {
   helicoprion?: HelicoprionSave;
   abyssDragon?: AbyssDragonSave;
   mx3?: MX3Save;
+  baseEntrance?: BaseEntranceSave;
   /** 수상한 풀에서 수확한 작물(예전 저장에는 없음) */
   crops?: Partial<Record<CropName, number>>;
   /** 수상한 풀 수확 상태(예전 저장에는 없음) */
@@ -70,6 +72,9 @@ export function isSaveGame(value: unknown): value is SaveGame {
       typeof progress.dragonPassUnlocked !== 'boolean')) return false;
   if (value.helicoprion !== undefined && !isHelicoprionSave(value.helicoprion)) return false;
   if (value.mx3 !== undefined && !isMX3Save(value.mx3)) return false;
+  if (value.baseEntrance !== undefined && !isBaseEntranceSave(value.baseEntrance)) return false;
+  if ((value.zoneIndex === BASE_ENTRANCE_ZONE || (value.baseEntrance?.phase ?? 'idle') !== 'idle') &&
+      !baseEntranceUnlocked(value.mx3)) return false;
   if (value.abyssDragon !== undefined && !isAbyssDragonSave(value.abyssDragon)) return false;
   if (value.crops !== undefined && !isCropInventory(value.crops)) return false;
   if (value.grasses !== undefined && !isGrassSave(value.grasses)) return false;
