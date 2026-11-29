@@ -79,3 +79,29 @@ export function isBaseEntranceSave(value: unknown): value is BaseEntranceSave {
     default: return false;
   }
 }
+
+const SHIP_MANEUVER = [
+  { speed: 112, range: 111, turn: 1 },
+  { speed: 94, range: 124, turn: -1 },
+  { speed: 138, range: 106, turn: -1 },
+] as const;
+
+export function moveEntranceShip(index: number, position: { x: number; y: number }, target: { x: number; y: number },
+  width: number, height: number, dt: number, attacking: boolean) {
+  const maneuver = SHIP_MANEUVER[index];
+  const dx = target.x - position.x;
+  const dy = target.y - position.y;
+  const distance = Math.hypot(dx, dy);
+  const ux = distance ? dx / distance : 1;
+  const uy = distance ? dy / distance : 0;
+  const approach = Math.max(-0.94, Math.min(1, (distance - maneuver.range) / 100));
+  const strafe = maneuver.turn * (attacking ? 0.76 : 0.58);
+  const speed = maneuver.speed * (attacking ? 0.82 : 1) * Math.min(dt, 0.08);
+  const insetX = Math.min(width * 0.19, 65);
+  const insetY = Math.min(height * 0.18, 60);
+
+  return {
+    x: Math.max(insetX, Math.min(width - insetX, position.x + (ux * approach - uy * strafe) * speed)),
+    y: Math.max(insetY, Math.min(height - insetY, position.y + (uy * approach + ux * strafe) * speed)),
+  };
+}

@@ -4,7 +4,7 @@ import { BOSS_TRACKS } from '../game/ZoneMusic';
 import { distanceToSegment } from '../game/SubmarineCombat';
 import {
   ENTRANCE_INTRO, ENTRANCE_OUTRO, ENTRANCE_SHIPS, ENTRANCE_SHIP_ATTACK, ENTRANCE_SHIP_HP,
-  advanceBaseEntrance, damageEntranceShip, newBaseEntrance, type BaseEntranceSave,
+  advanceBaseEntrance, damageEntranceShip, moveEntranceShip, newBaseEntrance, type BaseEntranceSave,
 } from '../game/BaseEntrance';
 
 type Point = { x: number; y: number };
@@ -22,7 +22,9 @@ interface Enemy {
   image: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   cooldown: number;
+  position?: Point;
   aim?: Aim;
+  burst?: { aim: Aim; remaining: number; hitPilots: Set<number> };
 }
 interface Shot extends Point {
   vx: number; vy: number; radius: number; life: number; element: number;
@@ -31,6 +33,7 @@ const DEPLOY_SECONDS = 0.9;
 const RETREAT_SECONDS = 1.5;
 const CLOSE_RANGE = 158;
 const PLAYER_RADIUS = 15;
+const BURST_SECONDS = 0.31;
 
 export class BaseEntranceBoss {
   private state = newBaseEntrance();
@@ -39,7 +42,6 @@ export class BaseEntranceBoss {
   private elapsed = 0;
   private retreat = 0;
   private shots: Shot[] = [];
-  private blasts = new Set<Phaser.GameObjects.Graphics>();
   private fx?: Phaser.GameObjects.Graphics;
   private bars?: Phaser.GameObjects.Graphics;
   private prompt?: Phaser.GameObjects.Text;
@@ -91,7 +93,6 @@ export class BaseEntranceBoss {
     this.ships = [];
     this.retreat = 0;
     this.shots = [];
-    this.clearBlasts();
   }
 
   private nearDoor() {
@@ -148,7 +149,7 @@ export class BaseEntranceBoss {
     const show = this.state.phase === 'fight' || this.state.phase === 'outro' || this.retreat > 0;
     const door = this.host.door();
     this.bars?.clear();
-    this.ships.forEach(({ image, label }, index) => {
+    this.ships.forEach(({ image, label, position }, index) => {
       image.setVisible(show);
       label.setVisible(show && this.retreat === 0);
       if (!show) return;
@@ -157,10 +158,9 @@ export class BaseEntranceBoss {
       const entry = Phaser.Math.Clamp(this.elapsed / DEPLOY_SECONDS, 0, 1);
       const flight = this.retreat > 0 ? 1 - this.retreat / RETREAT_SECONDS : 0;
       const size = Phaser.Math.Clamp(width * 0.20, 62, 120);
-      const x = Phaser.Math.Linear(door.x, width * (0.39 + (index % 2) * 0.17), entry) +
-        (available ? Math.sin(this.elapsed * 0.95 + index * 1.9) * width * 0.038 : 0) + flight * width * 0.85;
-      const y = Phaser.Math.Linear(door.y, height * (0.29 + index * 0.21), entry) +
-        (available ? Math.sin(this.elapsed * 1.38 + index) * 9 : 0) + flight * (index - 1) * 55;
+      const berth = this.berth(index);
+      const x = (position ? position.x * width : Phaser.Math.Linear(door.x, berth.x * width, entry)) + flight * width;
+      const y = (position ? position.y * height : Phaser.Math.Linear(door.y, berth.y * height, entry)) + flight * (index - 1) * 55;
       image.setPosition(x, y).setDisplaySize(size, size * 76 / 128).setAlpha(available || this.retreat > 0 ? 1 : 0.59);
       const status = available ? `${Math.ceil(hp)} / ${ENTRANCE_SHIP_HP}` : '격파';
       label.setPosition(x, y - size * 0.44 - 7).setText(`${ENTRANCE_SHIPS[index].name} · ${status}`);
@@ -169,6 +169,10 @@ export class BaseEntranceBoss {
       this.bars?.fillStyle(0x061320, 0.92).fillRoundedRect(x - size / 2, barY, size, 5, 2);
       if (hp > 0) this.bars?.fillStyle(ENTRANCE_SHIPS[index].color).fillRoundedRect(x - size / 2, barY, size * hp / ENTRANCE_SHIP_HP, 5, 2);
     });
+  }
+
+  private berth(index: number): Point {
+    return { x: 0.39 + (index % 2) * 0.17, y: 0.29 + index * 0.21 };
   }
 
   hitSegment(ax: number, ay: number, bx: number, by: number, radius: number, damage: number) {
@@ -183,7 +187,7 @@ export class BaseEntranceBoss {
     if (next === this.state) return false;
     this.state = next;
     if (next.hp[hit.index] === 0) {
-      this.ships[hit.index].aim = undefined;
+      this.ships[hit.index].aim = this.ships[hit.index].burst = undefined;
       this.audio.playExplosion();
     } else {
       this.audio.playHit();
@@ -191,7 +195,6 @@ export class BaseEntranceBoss {
     if (next.phase === 'outro') {
       this.shots = [];
       this.fx?.clear();
-      this.clearBlasts();
       this.audio.setBossMusic(null);
       this.host.stopInput();
       this.layout();
@@ -210,18 +213,33 @@ export class BaseEntranceBoss {
     if (this.state.phase === 'idle') { this.layout(); return; }
     if (this.state.phase !== 'fight') return;
     this.elapsed += dt;
-    this.layoutShips();
-    if (this.elapsed < DEPLOY_SECONDS) return;
+    if (this.elapsed < DEPLOY_SECONDS) { this.layoutShips(); return; }
 
-    const g = this.fx!;
-    g.clear();
+    const { width, height } = this.scene.scale;
+    const targets = this.host.targets();
+    const chaseTargets = this.ships.map((ship, index) => {
+      if (this.state.hp[index] <= 0) return undefined;
+      const position = ship.position ?? this.berth(index);
+      const current = { x: position.x * width, y: position.y * height };
+      const target = targets.reduce<Target | undefined>((closest, candidate) =>
+        !closest || Math.hypot(candidate.x - current.x, candidate.y - current.y) <
+          Math.hypot(closest.x - current.x, closest.y - current.y) ? candidate : closest, undefined);
+      if (target) {
+        const next = moveEntranceShip(index, current, target, width, height, dt, Boolean(ship.aim || ship.burst));
+        ship.position = { x: next.x / width, y: next.y / height };
+      }
+      return target;
+    });
+    this.layoutShips();
+
+    this.fx!.clear();
     for (const [index, ship] of this.ships.entries()) {
       if (!this.active) return;
-      if (this.state.hp[index] <= 0) continue;
-      const origin = ship.image;
-      const target = this.host.targets().sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y))[0];
+      const target = chaseTargets[index];
       if (!target) continue;
-      origin.setFlipX(target.x < origin.x);
+      const origin = ship.image;
+      const locked = ship.aim ?? ship.burst?.aim;
+      origin.setFlipX(locked ? locked.x < 0 : target.x < origin.x);
       if (ship.aim) {
         ship.aim.remaining -= dt;
         if (ship.aim.remaining <= 0) {
@@ -242,6 +260,10 @@ export class BaseEntranceBoss {
         x: distance ? dx / distance : 1, y: distance ? dy / distance : 0, nearby,
         length: index === 1 ? 134 : 154, width: index === 1 ? 78 : 32, remaining: nearby ? 0.57 : 0.38,
       };
+    }
+    for (const [index, ship] of this.ships.entries()) {
+      if (!this.active) return;
+      if (ship.burst) this.updateBurst(index, ship, ship.burst, dt);
     }
     if (this.active) this.updateShots(dt);
   }
@@ -266,7 +288,6 @@ export class BaseEntranceBoss {
 
   private attack(index: number, ship: Enemy, aim: Aim) {
     const { x, y } = ship.image;
-    const spec = ENTRANCE_SHIPS[index];
     this.audio.playShoot();
     if (!aim.nearby) {
       const speed = [325, 390, 475][index];
@@ -274,10 +295,18 @@ export class BaseEntranceBoss {
         radius: [14, 10, 12][index], life: 3.2, element: index });
       return;
     }
-    const blast = this.scene.add.graphics().setDepth(13);
+    ship.burst = { aim, remaining: BURST_SECONDS, hitPilots: new Set<number>() };
+  }
+
+  private updateBurst(index: number, ship: Enemy, burst: NonNullable<Enemy['burst']>, dt: number) {
+    const { x, y } = ship.image;
+    const { aim } = burst;
+    const spec = ENTRANCE_SHIPS[index];
+    const blast = this.fx!;
+    const fade = burst.remaining / BURST_SECONDS;
     if (index === 2) {
-      blast.fillStyle(spec.color, 0.24).fillCircle(x, y, CLOSE_RANGE);
-      blast.lineStyle(6, 0xfef08a, 0.9).strokeCircle(x, y, CLOSE_RANGE);
+      blast.fillStyle(spec.color, 0.24 * fade).fillCircle(x, y, CLOSE_RANGE);
+      blast.lineStyle(6, 0xfef08a, 0.9 * fade).strokeCircle(x, y, CLOSE_RANGE);
       for (let i = 0; i < 9; i++) {
         const angle = i * Math.PI * 2 / 9;
         blast.lineBetween(x + Math.cos(angle) * 27, y + Math.sin(angle) * 27,
@@ -285,38 +314,31 @@ export class BaseEntranceBoss {
       }
     } else {
       const end = { x: x + aim.x * aim.length, y: y + aim.y * aim.length };
-      blast.fillStyle(spec.color, 0.48).fillTriangle(x, y, end.x - aim.y * aim.width, end.y + aim.x * aim.width,
+      blast.fillStyle(spec.color, 0.48 * fade).fillTriangle(x, y, end.x - aim.y * aim.width, end.y + aim.x * aim.width,
         end.x + aim.y * aim.width, end.y - aim.x * aim.width);
       for (let i = 0; i < 15; i++) {
         const d = (i % 7 + 1) / 8;
         const side = Math.sin(i * 3.1) * aim.width * d;
-        blast.fillStyle(index === 1 ? 0xd9f4ff : 0xffd183, 0.72)
+        blast.fillStyle(index === 1 ? 0xd9f4ff : 0xffd183, 0.72 * fade)
           .fillCircle(x + aim.x * aim.length * d - aim.y * side, y + aim.y * aim.length * d + aim.x * side, 2 + i % 3);
       }
     }
-    this.blasts.add(blast);
-    this.scene.tweens.add({ targets: blast, alpha: 0, duration: 310, onComplete: () => {
-      this.blasts.delete(blast);
-      blast.destroy();
-    } });
     for (const target of this.host.targets()) {
       if (!this.active) break;
+      if (burst.hitPilots.has(target.pilot)) continue;
       const dx = target.x - x, dy = target.y - y;
       const along = dx * aim.x + dy * aim.y;
       const across = Math.abs(dx * aim.y - dy * aim.x);
       const hit = index === 2 ? Math.hypot(dx, dy) <= CLOSE_RANGE + PLAYER_RADIUS
         : along >= -PLAYER_RADIUS && along <= aim.length + PLAYER_RADIUS &&
           across <= PLAYER_RADIUS + Math.max(0, along) / aim.length * aim.width;
-      if (hit) this.host.damage(target.pilot, ENTRANCE_SHIP_ATTACK, spec.close, index === 1 ? 'snow' : index === 2 ? 'shock' : 'fire');
+      if (hit) {
+        burst.hitPilots.add(target.pilot);
+        this.host.damage(target.pilot, ENTRANCE_SHIP_ATTACK, spec.close, index === 1 ? 'snow' : index === 2 ? 'shock' : 'fire');
+      }
     }
-  }
-
-  private clearBlasts() {
-    for (const blast of this.blasts) {
-      this.scene.tweens.killTweensOf(blast);
-      blast.destroy();
-    }
-    this.blasts.clear();
+    burst.remaining -= dt;
+    if (burst.remaining <= 0) ship.burst = undefined;
   }
 
   private updateShots(dt: number) {
