@@ -87,18 +87,13 @@ export class HelicoprionBoss {
     scene.load.image('helicoprion_jaw', 'assets/boss/helicoprion-jaw.png');
   }
 
-  static drawNest(g: Phaser.GameObjects.Graphics, wreck: Phaser.GameObjects.Image, width: number, height: number) {
+  static drawNest(g: Phaser.GameObjects.Graphics, terrain: Phaser.GameObjects.Graphics,
+    wreck: Phaser.GameObjects.Image, width: number, height: number) {
     const ew = width * NEST_ENTRANCE.width;
     const eh = height * NEST_ENTRANCE.height;
-    g.fillStyle(0xfacc15, 0.16);
-    g.fillTriangle(0, 0, ew * 2.1, 0, 0, eh * 2.1);
-    g.fillStyle(0xfde047, 0.55);
-    g.fillTriangle(0, 0, ew * 1.35, 0, 0, eh * 1.35);
-    g.fillStyle(0xfef08a, 0.95);
-    g.fillTriangle(0, 0, ew, 0, 0, eh);
-    g.fillStyle(0xf97316, 0.95);
-    g.fillRect(0, 0, ew * 0.28, eh * 0.75);
-    g.fillRect(0, eh * 0.55, ew * 0.55, eh * 0.18);
+    g.fillStyle(0xfacc15, 0.12).fillTriangle(0, 0, ew * 1.8, 0, 0, eh * 1.45);
+    g.fillStyle(0xfde68a, 0.38).fillTriangle(0, 0, ew * 0.63, 0, 0, eh * 0.55);
+    g.fillStyle(0xfef3c7, 0.86).fillTriangle(9, 16, 26, 16, 9, 33);
 
     const scale = Math.min(width * 0.94 / wreck.width, height * 0.54 / wreck.height);
     const wreckWidth = wreck.width * scale;
@@ -117,18 +112,8 @@ export class HelicoprionBoss {
     ridge.unshift(new Phaser.Geom.Point(0, height * 0.89));
     ridge.push(new Phaser.Geom.Point(width, height * 0.78));
 
-    g.fillStyle(0x7d461e).fillPoints([...ridge, { x: width, y: height }, { x: 0, y: height }], true);
-    const sandLip = Math.min(height * 0.035, wreckHeight * 0.11);
-    const lipBase = ridge.map(({ x, y }, index) => ({ x, y: y + sandLip * (index % 2 ? 0.68 : 1) }));
-    g.fillStyle(0xae6c32).fillPoints([...ridge, ...lipBase.reverse()], true);
-    g.lineStyle(2, 0xd59852, 0.64).strokePoints(ridge, false);
-
-    for (const [index, { x, y }] of ridge.slice(1, -1).entries()) {
-      const ripple = wreckWidth * (index % 2 ? 0.036 : 0.054);
-      const sedimentY = y + sandLip + height * 0.02;
-      g.lineStyle(2, 0xca8a4d, 0.38).lineBetween(x - ripple * 0.45, sedimentY, x + ripple * 0.55, sedimentY + 2);
-      g.fillStyle(0x543219, 0.65).fillEllipse(x + ripple * 0.6, sedimentY + sandLip, 5 + index % 3 * 2, 3);
-    }
+    terrain.fillStyle(0xffffff).fillPoints([...ridge, { x: width, y: height }, { x: 0, y: height }], true);
+    g.lineStyle(2, 0xc2996c, 0.28).strokePoints(ridge, false);
   }
 
   constructor(

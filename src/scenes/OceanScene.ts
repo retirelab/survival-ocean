@@ -12,6 +12,7 @@ import { SubmarinePanel } from '../game/SubmarinePanel';
 import { SUBMARINES, getSubmarine, newFleet, craftOrEquip, damageEquippedSubmarine, inventoryResources, submarineImage, ALL_MINERALS, RARE_MINERALS, LOOT_MATERIALS, type MineralName } from '../game/Submarines';
 import { PauseControls } from '../game/PauseControls';
 import { HelicoprionBoss } from './HelicoprionBoss';
+import { ZoneScenery } from './ZoneScenery';
 import { ShipwreckPortal } from './ShipwreckPortal';
 import { ABYSS_DRAGON, abyssBiteParalyzes } from '../game/AbyssDragon';
 import { AbyssDragonBoss } from './AbyssDragonBoss';
@@ -31,7 +32,7 @@ interface ZoneConfig {
   reqLevel: number;
   topColor: number;
   bottomColor: number;
-  floorColor: number;
+  background: string;
 }
 
 interface FishSpec {
@@ -103,19 +104,19 @@ interface DragonDangerZone {
 }
 
 const ZONES: ZoneConfig[] = [
-  { id: 0, name: '초심층', minDepth: 0, maxDepth: 100, reqLevel: 1, topColor: 0x38bdf8, bottomColor: 0x0369a1, floorColor: 0x1e3a8a },
-  { id: 1, name: '중심층', minDepth: 100, maxDepth: 200, reqLevel: 5, topColor: 0x0284c7, bottomColor: 0x1e3a8a, floorColor: 0x312e81 },
-  { id: 2, name: '심해', minDepth: 200, maxDepth: 300, reqLevel: 10, topColor: 0x1e1b4b, bottomColor: 0x0f172a, floorColor: 0x090d16 },
-  { id: 3, name: '지하세계', minDepth: 300, maxDepth: 400, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x042f2e, floorColor: 0x134e4a },
-  { id: 4, name: '빙하수 골짜기', minDepth: 400, maxDepth: 500, reqLevel: 18, topColor: 0x075985, bottomColor: 0x0c4a6e, floorColor: 0x67e8f9 },
-  { id: 5, name: '지하세계 2층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x172554, bottomColor: 0x111827, floorColor: 0x9a3412 },
-  { id: 6, name: '열수분출공층', minDepth: 600, maxDepth: 700, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x030712, floorColor: 0x292524 },
+  { id: 0, name: '초심층', minDepth: 0, maxDepth: 100, reqLevel: 1, topColor: 0x38bdf8, bottomColor: 0x0369a1, background: 'shallows' },
+  { id: 1, name: '중심층', minDepth: 100, maxDepth: 200, reqLevel: 5, topColor: 0x0284c7, bottomColor: 0x1e3a8a, background: 'midwater' },
+  { id: 2, name: '심해', minDepth: 200, maxDepth: 300, reqLevel: 10, topColor: 0x1e1b4b, bottomColor: 0x0f172a, background: 'deep' },
+  { id: 3, name: '지하세계', minDepth: 300, maxDepth: 400, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x042f2e, background: 'underworld' },
+  { id: 4, name: '빙하수 골짜기', minDepth: 400, maxDepth: 500, reqLevel: 18, topColor: 0x075985, bottomColor: 0x0c4a6e, background: 'glacial' },
+  { id: 5, name: '지하세계 2층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x172554, bottomColor: 0x111827, background: 'underworld-two' },
+  { id: 6, name: '열수분출공층', minDepth: 600, maxDepth: 700, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x030712, background: 'vents' },
   // 지하세계 2층 오른쪽 끝과 이어진 옆 구역. 위아래로는 이동하지 않습니다.
-  { id: 7, name: '헬리코프리온의 둥지', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1917, bottomColor: 0x431407, floorColor: 0xf59e0b },
-  { id: FIRST_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 1', minDepth: 400, maxDepth: 450, reqLevel: 18, topColor: 0x0e3656, bottomColor: 0x155878, floorColor: 0x7dd3fc },
-  { id: SECOND_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 2', minDepth: 450, maxDepth: 500, reqLevel: 18, topColor: 0x123b59, bottomColor: 0x092e51, floorColor: 0x7dd3fc },
-  { id: MX3_ZONE_INDEX, name: '지하세계 3층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1e43, bottomColor: 0x111125, floorColor: 0x27243d },
-  { id: SHIPWRECK_ZONE_INDEX, name: '난파선 내부', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x101f24, bottomColor: 0x17120e, floorColor: 0x272019 },
+  { id: 7, name: '헬리코프리온의 둥지', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1917, bottomColor: 0x431407, background: 'helicoprion-nest' },
+  { id: FIRST_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 1', minDepth: 400, maxDepth: 450, reqLevel: 18, topColor: 0x0e3656, bottomColor: 0x155878, background: 'glacial-passage-one' },
+  { id: SECOND_GLACIAL_PASSAGE, name: '빙하수 골짜기 복도 2', minDepth: 450, maxDepth: 500, reqLevel: 18, topColor: 0x123b59, bottomColor: 0x092e51, background: 'glacial-passage-two' },
+  { id: MX3_ZONE_INDEX, name: '지하세계 3층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x1c1e43, bottomColor: 0x111125, background: 'underworld-three' },
+  { id: SHIPWRECK_ZONE_INDEX, name: '난파선 내부', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x101f24, bottomColor: 0x17120e, background: 'shipwreck-interior' },
 ];
 
 const SHALLOW_FISH: FishSpec[] = [
@@ -287,7 +288,7 @@ export class OceanScene extends Phaser.Scene {
   private readonly maxFishPerZone = 12;
 
   private bgGraphics!: Phaser.GameObjects.Graphics;
-  private shipwreckInterior!: Phaser.GameObjects.Image;
+  private zoneScenery!: ZoneScenery;
   private shipwreckPortal!: ShipwreckPortal;
   private nestShipwreck!: Phaser.GameObjects.Image;
   private decoGraphics!: Phaser.GameObjects.Graphics;
@@ -429,7 +430,7 @@ export class OceanScene extends Phaser.Scene {
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
     this.load.image('suspicious-grass', 'assets/items/suspicious-grass.png');
     this.load.image('nest-shipwreck', 'assets/backgrounds/nest-shipwreck.webp');
-    this.load.image('shipwreck-interior', 'assets/backgrounds/shipwreck-interior.webp');
+    ZoneScenery.preload(this, ZONES.map(zone => zone.background));
     for (const { key } of SHIPWRECK_FISH) {
       if (key.startsWith('wreck_')) this.load.image(key, `assets/fish/${key}.png`);
     }
@@ -443,9 +444,9 @@ export class OceanScene extends Phaser.Scene {
     this.input.addPointer(3);
     this.audio.setZone(this.zoneIndex);
 
-    this.bgGraphics = this.add.graphics();
-    this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setOrigin(0.5, 1).setAlpha(0.85).setVisible(false);
-    this.shipwreckInterior = this.add.image(0, 0, 'shipwreck-interior').setVisible(false);
+    this.bgGraphics = this.add.graphics().setDepth(-30);
+    this.zoneScenery = new ZoneScenery(this);
+    this.nestShipwreck = this.add.image(0, 0, 'nest-shipwreck').setDepth(-10).setOrigin(0.5, 1).setAlpha(0.87).setVisible(false);
     this.decoGraphics = this.add.graphics();
     this.shipwreckPortal = new ShipwreckPortal(this);
     this.grassImages = [0, 1, 2].map(() => this.add.image(0, 0, 'suspicious-grass').setOrigin(0.5, 1).setVisible(false));
@@ -454,9 +455,9 @@ export class OceanScene extends Phaser.Scene {
       const bubble = this.add.circle(
         Phaser.Math.Between(16, width - 16),
         Phaser.Math.Between(40, height - 20),
-        Phaser.Math.Between(2, 5),
-        0xbae6fd,
-        0.3
+        Phaser.Math.Between(1, 3),
+        0xc6edff,
+        0.23
       );
       this.bubbles.push(bubble);
     }
@@ -2238,69 +2239,35 @@ export class OceanScene extends Phaser.Scene {
     this.bgGraphics.fillGradientStyle(zone.topColor, zone.topColor, zone.bottomColor, zone.bottomColor, 1);
     this.bgGraphics.fillRect(0, 0, width, height);
 
-    this.nestShipwreck.setVisible(this.zoneIndex === NEST_ZONE_INDEX);
-    this.shipwreckInterior.setVisible(this.zoneIndex === SHIPWRECK_ZONE_INDEX);
+    const nest = this.zoneIndex === NEST_ZONE_INDEX;
+    const passageWalls = GLACIAL_PASSAGE_WALLS[this.zoneIndex];
+    this.zoneScenery.show(zone.background, width, height, nest ? 'sediment' : passageWalls ? 'ice' : undefined);
+    this.nestShipwreck.setVisible(nest);
     this.shipwreckPortal.hide();
     this.decoGraphics.clear();
 
-    if (this.zoneIndex === 0) {
-      this.decoGraphics.fillStyle(0xe0f2fe, 0.35);
-      this.decoGraphics.fillRect(0, 0, width, 18);
-      this.decoGraphics.fillStyle(zone.floorColor, 0.9);
-      this.decoGraphics.fillRect(0, height - 22, width, 22);
-      this.decoGraphics.fillStyle(0x22c55e, 0.8);
-      const step = Math.max(90, Math.floor(width / 5));
-      for (let x = 50; x < width - 40; x += step) {
-        this.decoGraphics.fillRect(x, height - 56, 8, 34);
-        this.decoGraphics.fillRect(x + 14, height - 48, 8, 26);
-      }
-    } else if (this.zoneIndex === 1) {
-      this.decoGraphics.fillStyle(zone.floorColor, 0.9);
-      this.decoGraphics.fillRect(0, height - 22, width, 22);
-      this.ensureOreNodes();
-      this.layoutOreNodes(width, height);
-      this.drawRockShelf(width * 0.56, height * 0.16, width * 0.48, height * 0.2, false);
-      this.drawRockShelf(-width * 0.04, height * 0.66, width * 0.46, height * 0.19, true);
-      for (const ore of this.zoneOres()) this.drawOreNode(ore);
-    } else if (this.zoneIndex === 2) {
-      this.decoGraphics.fillStyle(zone.floorColor, 0.95);
-      this.decoGraphics.fillRect(0, height - 20, width, 20);
-    } else if (this.zoneIndex === 3) {
-      this.decoGraphics.fillStyle(zone.floorColor, 1);
-      this.decoGraphics.fillRect(0, height - 36, width, 36);
-      this.decoGraphics.fillStyle(0xef4444, 0.9);
-      this.decoGraphics.fillCircle(width - 50, height - 24, 12);
-    } else if (this.zoneIndex === 4) {
-      this.drawGlacialValley(width, height);
-      this.decoGraphics.fillStyle(0xa5f3fc, 0.9).fillTriangle(14, height * 0.45, 29, height * 0.43, 29, height * 0.47);
-    } else if (this.zoneIndex === 5) {
-      this.drawUnderworldSecondFloor(width, height);
+    if (ORE_LAYOUT[this.zoneIndex]) {
       this.ensureOreNodes();
       this.layoutOreNodes(width, height);
       for (const ore of this.zoneOres()) this.drawOreNode(ore);
-    } else if (this.zoneIndex === 6) {
-      this.drawHydrothermalVents(width, height);
-    } else if (this.zoneIndex === NEST_ZONE_INDEX) {
-      HelicoprionBoss.drawNest(this.decoGraphics, this.nestShipwreck, width, height);
-    } else if (this.zoneIndex === SHIPWRECK_ZONE_INDEX) {
-      const interior = this.shipwreckInterior;
-      interior.setPosition(width / 2, height / 2)
-        .setScale(Math.max(width / interior.width, height / interior.height));
+    }
+
+    const g = this.decoGraphics;
+    if (this.zoneIndex === DRAGON_ZONE_INDEX) {
+      g.fillStyle(0xef4444, 0.19).fillCircle(width - 50, height - 24, 22);
+      g.fillStyle(0xf87171, 0.8).fillCircle(width - 50, height - 24, 8);
+    } else if (this.zoneIndex === GLACIAL_ZONE_INDEX) {
+      g.fillStyle(0xa5f3fc, 0.9).fillTriangle(14, height * 0.45, 29, height * 0.43, 29, height * 0.47);
+    } else if (this.zoneIndex === UNDERWORLD_2F_ZONE_INDEX) {
+      g.fillStyle(0xfacc15, 0.12).fillTriangle(width, height * 0.39, width - 84, height * 0.52, width, height * 0.65);
+      g.fillStyle(0xfde68a, 0.82).fillTriangle(width - 6, height * 0.52, width - 26, height * 0.50, width - 26, height * 0.54);
+    } else if (nest) {
+      HelicoprionBoss.drawNest(g, this.zoneScenery.terrainShape, this.nestShipwreck, width, height);
     } else if (this.zoneIndex === MX3_ZONE_INDEX) {
-      const g = this.decoGraphics;
-      g.fillStyle(zone.floorColor).fillTriangle(0, height, 0, height * .80, width * .17, height);
-      g.fillTriangle(width, height, width, height * .80, width * .83, height);
-      g.lineStyle(5, 0xb752ad, .8);
-      for (const x of [width * .075, width * .925]) {
-        const y = height * .8;
-        g.lineBetween(x, y + 25, x, y - 42);
-        g.lineBetween(x, y - 2, x - 18, y - 27);
-        g.lineBetween(x, y - 9, x + 17, y - 34);
-      }
       const x = width / 2;
-      g.fillStyle(0xa5f3fc, .85).fillTriangle(x - 10, 18, x + 10, 18, x, 6);
-    } else if (GLACIAL_PASSAGE_WALLS[this.zoneIndex]) {
-      this.drawGlacialPassage(width, height);
+      g.fillStyle(0xa5f3fc, 0.85).fillTriangle(x - 10, 18, x + 10, 18, x, 6);
+    } else if (passageWalls) {
+      this.drawGlacialPassage(width, height, passageWalls);
     }
     this.placeSuspiciousGrass(width, height);
   }
@@ -2366,14 +2333,19 @@ export class OceanScene extends Phaser.Scene {
   }
 
 
-  private drawGlacialPassage(width: number, height: number) {
+  private drawGlacialPassage(width: number, height: number, walls: readonly (readonly (readonly [number, number])[])[]) {
     const g = this.decoGraphics;
-    const walls = GLACIAL_PASSAGE_WALLS[this.zoneIndex] ?? [];
-    for (const [index, wall] of walls.entries()) {
+    const terrain = this.zoneScenery.terrainShape;
+    terrain.fillStyle(0xffffff).beginPath();
+    for (const wall of walls) {
       const points = wall.map(([x, y]) => new Phaser.Geom.Point(x * width, y * height));
-      g.fillStyle(index % 2 ? 0x237fae : 0x1a6b9d).fillPoints(points, true);
-      g.lineStyle(3, 0x9ee9ff, 0.85).strokePoints(points, true);
+      const [first, ...rest] = points;
+      terrain.moveTo(first.x, first.y);
+      for (const point of rest) terrain.lineTo(point.x, point.y);
+      terrain.closePath();
+      g.lineStyle(2, 0xa5e4fb, 0.46).strokePoints(points, true);
     }
+    terrain.fillPath();
     const x = width * 0.45;
     const y = height - 8;
     if (this.zoneIndex === FIRST_GLACIAL_PASSAGE) {
@@ -2391,85 +2363,6 @@ export class OceanScene extends Phaser.Scene {
     const { width, height } = this.scale;
     if (hitsGlacialWall(this.zoneIndex, this.player.x, this.player.y, width, height)) {
       this.player.setPosition(width * 0.45, height * 0.76);
-    }
-  }
-
-  private drawGlacialValley(width: number, height: number) {
-    const g = this.decoGraphics;
-    g.fillStyle(0x7dd3fc, 0.96);
-    g.fillRect(0, 0, width, 54);
-    g.fillRect(0, height - 66, width, 66);
-    g.fillStyle(0xbae6fd, 0.95);
-    const step = Math.max(64, width / 9);
-    for (let x = -step; x < width + step; x += step) {
-      const topLength = 48 + ((Math.floor(x / step) + 12) % 3) * 28;
-      const bottomLength = 50 + ((Math.floor(x / step) + 11) % 4) * 22;
-      g.fillTriangle(x, 50, x + step * 0.48, 50 + topLength, x + step, 50);
-      g.fillTriangle(x, height - 62, x + step * 0.48, height - 62 - bottomLength, x + step, height - 62);
-    }
-    g.lineStyle(4, 0xe0f2fe, 0.8);
-    g.lineBetween(0, 54, width, 54);
-    g.lineBetween(0, height - 66, width, height - 66);
-    g.fillStyle(0xffffff, 0.38);
-    for (let index = 0; index < 12; index++) {
-      g.fillCircle(width * ((index * 37) % 100) / 100, 100 + ((index * 83) % Math.max(120, height - 220)), 3 + (index % 3));
-    }
-  }
-
-  private drawUnderworldSecondFloor(width: number, height: number) {
-    const g = this.decoGraphics;
-    g.fillStyle(0x7c2d12, 0.94);
-    g.fillRect(0, height - 58, width, 58);
-    g.fillStyle(0xc2410c, 0.92);
-    g.fillRoundedRect(width * 0.68, height * 0.08, width * 0.34, height * 0.3, 18);
-    g.fillRoundedRect(-width * 0.06, height * 0.57, width * 0.38, height * 0.24, 18);
-    g.fillStyle(0xfb923c, 0.72);
-    g.fillTriangle(width * 0.68, height * 0.38, width * 0.75, height * 0.48, width * 0.82, height * 0.38);
-    g.fillTriangle(width * 0.86, height * 0.38, width * 0.92, height * 0.5, width, height * 0.38);
-    g.fillTriangle(width * 0.06, height * 0.57, width * 0.13, height * 0.48, width * 0.2, height * 0.57);
-    g.lineStyle(5, 0xfdba74, 0.5);
-    g.lineBetween(width * 0.7, height * 0.18, width * 0.95, height * 0.3);
-    g.lineBetween(width * 0.03, height * 0.68, width * 0.28, height * 0.62);
-    g.fillStyle(0x38bdf8, 0.62);
-    for (let index = 0; index < 11; index++) {
-      const bx = width * (0.12 + ((index * 19) % 70) / 100);
-      const by = height * (0.18 + ((index * 13) % 64) / 100);
-      g.fillCircle(bx, by, 3 + (index % 4));
-    }
-    // 오른쪽 끝: 헬리코프리온의 둥지로 가는 노란 빛 통로
-    g.fillStyle(0xfacc15, 0.22);
-    g.fillTriangle(width, height * 0.4, width - 70, height * 0.52, width, height * 0.64);
-    g.fillStyle(0xfde047, 0.6);
-    g.fillRect(width - 10, height * 0.42, 10, height * 0.2);
-  }
-
-  private drawHydrothermalVents(width: number, height: number) {
-    const g = this.decoGraphics;
-    g.fillStyle(0x1c1917, 1);
-    g.fillRect(0, height - 50, width, 50);
-    const vents = [
-      { x: width * 0.22, y: height - 48, w: 105, h: 235 },
-      { x: width * 0.55, y: height - 48, w: 130, h: 315 },
-      { x: width * 0.82, y: height - 48, w: 90, h: 195 },
-    ];
-    for (const vent of vents) {
-      g.fillStyle(0x3f3f46, 1);
-      g.fillTriangle(vent.x - vent.w / 2, vent.y, vent.x - vent.w * 0.28, vent.y - vent.h, vent.x + vent.w / 2, vent.y);
-      g.fillStyle(0x18181b, 1);
-      g.fillEllipse(vent.x - vent.w * 0.1, vent.y - vent.h, vent.w * 0.56, 24);
-      g.fillStyle(0xf97316, 0.95);
-      g.fillEllipse(vent.x - vent.w * 0.1, vent.y - vent.h + 2, vent.w * 0.4, 13);
-      g.lineStyle(5, 0xef4444, 0.9);
-      g.lineBetween(vent.x - vent.w * 0.18, vent.y - vent.h * 0.78, vent.x, vent.y - vent.h * 0.35);
-      g.lineBetween(vent.x, vent.y - vent.h * 0.35, vent.x - vent.w * 0.2, vent.y - 18);
-      g.fillStyle(0x38bdf8, 0.7);
-      for (let bubble = 0; bubble < 6; bubble++) {
-        g.fillCircle(
-          vent.x - vent.w * 0.1 + Math.sin(bubble * 2.1) * 18,
-          vent.y - vent.h - 28 - bubble * 32,
-          3 + (bubble % 3) * 2
-        );
-      }
     }
   }
 
@@ -2496,24 +2389,6 @@ export class OceanScene extends Phaser.Scene {
   private zoneOres(zone = this.zoneIndex): OreNode[] {
     const layout = ORE_LAYOUT[zone];
     return layout ? this.oreNodes.filter(ore => layout[ore.id]) : [];
-  }
-
-  private drawRockShelf(x: number, y: number, width: number, height: number, pointsUp: boolean) {
-    const g = this.decoGraphics;
-    g.fillStyle(0x111827, 0.98);
-    g.fillRoundedRect(x, y, width, height, 18);
-    g.fillStyle(0x334155, 0.95);
-    g.fillRoundedRect(x + 10, y + 10, width - 20, height - 24, 14);
-    g.fillStyle(0x475569, 0.85);
-    const baseY = pointsUp ? y : y + height;
-    const tipY = pointsUp ? y - 34 : y + height + 34;
-    for (let step = 0; step < 4; step++) {
-      const px = x + width * (0.12 + step * 0.22);
-      g.fillTriangle(px, baseY, px + width * 0.1, tipY, px + width * 0.2, baseY);
-    }
-    g.lineStyle(3, 0x94a3b8, 0.4);
-    g.lineBetween(x + 18, y + height * 0.55, x + width * 0.62, y + height * 0.28);
-    g.lineBetween(x + width * 0.42, y + height * 0.75, x + width - 20, y + height * 0.48);
   }
 
   private drawOreNode(ore: OreNode) {
