@@ -2257,9 +2257,7 @@ export class OceanScene extends Phaser.Scene {
     } else if (this.zoneIndex === 6) {
       this.drawHydrothermalVents(width, height);
     } else if (this.zoneIndex === NEST_ZONE_INDEX) {
-      const wreckScale = Math.min(width * 0.94 / this.nestShipwreck.width, height * 0.54 / this.nestShipwreck.height);
-      this.nestShipwreck.setPosition(width / 2, height * 0.76).setScale(wreckScale);
-      HelicoprionBoss.drawNest(this.decoGraphics, width, height);
+      HelicoprionBoss.drawNest(this.decoGraphics, this.nestShipwreck, width, height);
     } else if (this.zoneIndex === MX3_ZONE_INDEX) {
       const g = this.decoGraphics;
       g.fillStyle(zone.floorColor).fillTriangle(0, height, 0, height * .80, width * .17, height);

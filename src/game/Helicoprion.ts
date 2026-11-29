@@ -49,12 +49,6 @@ export const BOMB_SPOTS = [
   { x: 0.935, y: 0.645, angle: -12 },
 ] as const;
 
-/** 둥지 바닥 언덕 윤곽(화면 비율). 그림의 주황색 언덕 모양을 따릅니다. */
-export const NEST_HILLS: ReadonlyArray<readonly [number, number]> = [
-  [0, 0.88], [0.13, 0.78], [0.2, 0.85], [0.36, 0.72], [0.43, 0.86], [0.48, 0.85],
-  [0.56, 0.75], [0.68, 0.68], [0.79, 0.87], [0.84, 0.82], [0.92, 0.71], [1, 0.7],
-];
-
 /** 노란 출입구(왼쪽 위 모서리) 영역. 지하세계 2층으로 돌아갑니다. */
 export const NEST_ENTRANCE = { width: 0.17, height: 0.3 } as const;
 
