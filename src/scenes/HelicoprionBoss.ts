@@ -30,6 +30,7 @@ type Phase = 'idle' | 'chargeWindup' | 'charging' | 'jawWindup' | 'recover' | 's
   | 'waves' | 'devourWindup' | 'devourDash' | 'spinWindup' | 'spinning' | 'swordExit' | 'swordWait' | 'swordDash' | 'grip';
 type Point = { x: number; y: number };
 const WAVE_INTERVAL = 0.17;
+const BOMB_TEXTURE = 'helicoprion-nest-bomb';
 
 // 원본 이미지(1000×406) 기준 아래턱 회전축과 아래턱 이미지 안의 회전축 위치
 const SOURCE_WIDTH = 1000;
@@ -85,6 +86,7 @@ export class HelicoprionBoss {
   static preload(scene: Phaser.Scene) {
     scene.load.image('helicoprion_body', 'assets/boss/helicoprion-body.png');
     scene.load.image('helicoprion_jaw', 'assets/boss/helicoprion-jaw.png');
+    scene.load.image(BOMB_TEXTURE, 'assets/boss/helicoprion-nest-bomb.webp');
   }
 
   static drawNest(g: Phaser.GameObjects.Graphics, terrain: Phaser.GameObjects.Graphics,
@@ -235,7 +237,7 @@ export class HelicoprionBoss {
     }
     if (this.active && helicoprionStatus(this.state) === 'dead') this.host.setHarvestButton(this.nearCorpse());
     if (!this.fighting || !this.container) return;
-    this.flickerFuses();
+    this.flickerBombLights();
     this.skillArt?.clear();
     this.updateWaves(dt);
     if (!this.active) return;
@@ -335,20 +337,15 @@ export class HelicoprionBoss {
   }
 
   private createBomb(angle: number) {
-    const g = this.scene.add.graphics();
-    g.fillStyle(0x991b1b, 1).fillRoundedRect(-21, -29, 42, 60, 6);
-    g.fillStyle(0xdc2626, 1).fillRoundedRect(-18, -26, 36, 54, 5);
-    g.lineStyle(5, 0x5b3a1a, 1);
-    g.beginPath();
-    g.arc(-14, -29, 16, Phaser.Math.DegToRad(200), Phaser.Math.DegToRad(345), false);
-    g.strokePath();
-    const label = this.scene.add.text(0, 1, 'B', { fontSize: '38px', color: '#1f1f1f', fontStyle: 'bold' }).setOrigin(0.5);
-    const spark = this.scene.add.circle(-29, -36, 5, 0xfde047).setName('spark');
-    return this.scene.add.container(0, 0, [g, label, spark]).setAngle(angle).setDepth(4);
+    const shell = this.scene.add.image(0, 0, BOMB_TEXTURE);
+    shell.setScale(60 / Math.max(shell.width, shell.height));
+    const glow = this.scene.add.circle(1.5, 1.3, 4, 0xff9f35, 0.38).setName('spark');
+    const core = this.scene.add.circle(glow.x, glow.y, 1.65, 0xffedba, 0.92);
+    return this.scene.add.container(0, 0, [shell, glow, core]).setAngle(angle).setDepth(4);
   }
 
-  private flickerFuses() {
-    const flicker = 0.55 + Math.random() * 0.45;
+  private flickerBombLights() {
+    const flicker = 0.34 + 0.31 * (0.5 + 0.5 * Math.sin(this.scene.time.now * 0.008));
     for (const bomb of this.bombs) (bomb.getByName('spark') as Phaser.GameObjects.Arc | null)?.setAlpha(flicker);
   }
 
