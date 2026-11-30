@@ -26,6 +26,7 @@ const SIDES = ['bottom', 'left', 'right'] as const;
 const DESCENT_SECONDS = 3.4;
 const EXPLOSION_SECONDS = 0.8;
 const ATTACK_INTERVAL = 1.08;
+const PILOT_SPEED_MULTIPLIER = 1.35;
 const VOLCANO_SHOTS = 10;
 const VOLCANO_INTERVAL = 0.038;
 const VOLCANO_FLIGHT = 0.24;
@@ -72,6 +73,7 @@ export class MechadionBoss {
   constructor(private readonly scene: Phaser.Scene, private readonly audio: GameAudio, private readonly host: Host) {}
 
   static preload(scene: Phaser.Scene) { scene.load.image('mechadion-1890', 'assets/boss/mechadion-1890.webp'); }
+  get pilotSpeedMultiplier() { return this.active && this.state.phase === 'fight' ? PILOT_SPEED_MULTIPLIER : 1; }
   get talking() { return this.active && (this.state.phase === 'intro' || this.state.phase === 'outro'); }
   get locksInput() { return this.talking || this.active && (this.state.phase === 'descent' || this.cinematic > 0 && this.state.phase === 'cleared'); }
   snapshot(): MechadionSave { return { ...this.state, parts: [...this.state.parts] }; }

@@ -1688,7 +1688,7 @@ export class OceanScene extends Phaser.Scene {
     const old = { x: body.x, y: body.y };
     if (!aiming) {
       const boost = equipped === 'sword_crusher' ? sawBoost(pilot.held) : 1;
-      const speed = 250 * getSubmarine(equipped).speed * boost;
+      const speed = 250 * getSubmarine(equipped).speed * boost * this.mechadion.pilotSpeedMultiplier;
       this.moveGuest(pilot, controls.move.x * speed * dt, controls.move.y * speed * dt);
     }
 
@@ -3980,8 +3980,9 @@ export class OceanScene extends Phaser.Scene {
       this.player.y = Phaser.Math.Clamp(this.player.y + knockback.dy * fraction, 30, height - 24);
       if (knockback.remaining <= 0) this.helicoprionKnockback = undefined;
     } else if (!this.aiming && !heldByHelicoprion) {
-      const dx = vx * this.speed * moveDt;
-      const dy = vy * this.speed * moveDt;
+      const speed = this.speed * this.mechadion.pilotSpeedMultiplier;
+      const dx = vx * speed * moveDt;
+      const dy = vy * speed * moveDt;
       const passage = !!GLACIAL_PASSAGE_WALLS[this.zoneIndex];
       const steps = passage ? Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6)) : 1;
       for (let i = 0; i < steps; i++) {
