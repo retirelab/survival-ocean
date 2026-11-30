@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { PortraitDialogue } from './PortraitDialogue';
 import type { GameAudio } from '../audio/GameAudio';
 import { BOSS_TRACKS } from '../game/ZoneMusic';
 import { distanceToSegment, segmentHitsRect } from '../game/SubmarineCombat';
@@ -67,12 +68,14 @@ export class MechadionBoss {
   private overlay?: Phaser.GameObjects.Graphics;
   private prompt?: Phaser.GameObjects.Text;
   private title?: Phaser.GameObjects.Text;
-  private subtitle?: Phaser.GameObjects.Text;
+  private dialogue?: PortraitDialogue;
   private pieces: Phaser.GameObjects.Image[] = [];
 
   constructor(private readonly scene: Phaser.Scene, private readonly audio: GameAudio, private readonly host: Host) {}
 
-  static preload(scene: Phaser.Scene) { scene.load.image('mechadion-1890', 'assets/boss/mechadion-1890.webp'); }
+  static preload(scene: Phaser.Scene) {
+    scene.load.image('mechadion-1890', 'assets/boss/mechadion-1890.webp');
+  }
   get pilotSpeedMultiplier() { return this.active && this.state.phase === 'fight' ? PILOT_SPEED_MULTIPLIER : 1; }
   get talking() { return this.active && (this.state.phase === 'intro' || this.state.phase === 'outro'); }
   get locksInput() { return this.talking || this.active && (this.state.phase === 'descent' || this.cinematic > 0 && this.state.phase === 'cleared'); }
@@ -92,7 +95,7 @@ export class MechadionBoss {
     const style = { fontFamily: 'system-ui,sans-serif', color: '#dffaff', backgroundColor: '#071524', padding: { x: 9, y: 6 } };
     this.prompt = this.scene.add.text(0, 0, '엿듣기 · Xbox A / F / V', { ...style, fontSize: '14px' }).setOrigin(0.5).setDepth(29);
     this.title = this.scene.add.text(0, 0, '', { ...style, fontSize: '15px', align: 'center' }).setOrigin(0.5).setDepth(30);
-    this.subtitle = this.scene.add.text(0, 0, '', { ...style, fontSize: '17px', lineSpacing: 7 }).setOrigin(0.5, 1).setDepth(72);
+    this.dialogue = new PortraitDialogue(this.scene);
     this.pieces = [0, 1, 2].map(index => {
       const image = this.scene.add.image(0, 0, 'mechadion-1890').setDepth(5);
       const start = Math.floor(image.width * index / 3);
@@ -107,10 +110,10 @@ export class MechadionBoss {
     this.active = false;
     if (this.state.phase === 'fight') this.audio.setBossMusic(null);
     this.clearAttacks();
-    for (const item of [...this.pieces, this.art, this.effects, this.overlay, this.prompt, this.title, this.subtitle]) item?.destroy();
+    for (const item of [...this.pieces, this.art, this.effects, this.overlay, this.prompt, this.title, this.dialogue]) item?.destroy();
     this.pieces = [];
     this.art = this.effects = this.overlay = undefined;
-    this.prompt = this.title = this.subtitle = undefined;
+    this.prompt = this.title = this.dialogue = undefined;
     this.cinematic = 0;
   }
 
@@ -134,7 +137,7 @@ export class MechadionBoss {
 
   handlePointer(x: number, y: number) {
     if (this.locksInput) {
-      if (this.talking && this.subtitle?.getBounds().contains(x, y)) this.interact();
+      if (this.talking && this.dialogue?.contains(x, y)) this.interact();
       return true;
     }
     return Boolean(this.prompt?.visible && this.prompt.getBounds().contains(x, y) && this.interact());
@@ -157,11 +160,10 @@ export class MechadionBoss {
     if (!this.active) return;
     const { width, height } = this.scene.scale;
     this.prompt?.setPosition(width / 2, height * 0.69).setVisible(this.state.phase === 'idle' && this.nearWreck());
-    this.subtitle?.setPosition(width / 2, height - 34).setVisible(this.talking);
     if (this.talking) {
       const lines = this.state.phase === 'intro' ? MECHADION_INTRO : MECHADION_OUTRO;
-      this.subtitle?.setWordWrapWidth(Math.min(width - 42, 650)).setText(`적의 대장\n${lines[this.state.line]}\n다음 ▶  F / Xbox A / 터치`);
-    }
+      this.dialogue?.show('적의 대장', lines[this.state.line], this.state.line, lines.length);
+    } else this.dialogue?.hide();
     this.drawScene();
   }
 

@@ -1,4 +1,5 @@
 import { MechadionBoss } from './MechadionBoss';
+import { PortraitDialogue } from './PortraitDialogue';
 import { mechadionUnlocked } from '../game/Mechadion';
 import { BaseEntranceBoss } from './BaseEntranceBoss';
 import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked } from '../game/BaseEntrance';
@@ -486,6 +487,7 @@ export class OceanScene extends Phaser.Scene {
     this.load.image('water_dragon_scales', `${assetBase}/water-dragon-scales.png`);
     HelicoprionBoss.preload(this);
     MechadionBoss.preload(this);
+    PortraitDialogue.preload(this);
     AbyssDragonBoss.preload(this);
     for (const key of new Set(Object.values(MINERAL_ICONS))) this.load.image(key, `assets/items/${key}.png`);
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');

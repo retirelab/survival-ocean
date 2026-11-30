@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { PortraitDialogue } from './PortraitDialogue';
 import type { GameAudio } from '../audio/GameAudio';
 import { BOSS_TRACKS } from '../game/ZoneMusic';
 import { distanceToSegment } from '../game/SubmarineCombat';
@@ -45,8 +46,7 @@ export class BaseEntranceBoss {
   private fx?: Phaser.GameObjects.Graphics;
   private bars?: Phaser.GameObjects.Graphics;
   private prompt?: Phaser.GameObjects.Text;
-  private dialogue?: Phaser.GameObjects.Text;
-  private next?: Phaser.GameObjects.Text;
+  private dialogue?: PortraitDialogue;
 
   constructor(private readonly scene: Phaser.Scene, private readonly audio: GameAudio, private readonly host: Host) {}
   get talking() { return this.active && (this.state.phase === 'intro' || this.state.phase === 'outro'); }
@@ -67,12 +67,7 @@ export class BaseEntranceBoss {
     this.prompt = this.scene.add.text(0, 0, '엿듣기 (F / V / A)', {
       ...style, fontSize: '15px', backgroundColor: '#124154', fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(40);
-    this.dialogue = this.scene.add.text(0, 0, '', {
-      ...style, fontSize: '17px', backgroundColor: '#06131f', lineSpacing: 6,
-    }).setOrigin(0.5, 1).setDepth(71);
-    this.next = this.scene.add.text(0, 0, '다음 ▶  F / A', {
-      ...style, fontSize: '14px', backgroundColor: '#155e75', fontStyle: 'bold',
-    }).setOrigin(0.5, 1).setDepth(72);
+    this.dialogue = new PortraitDialogue(this.scene);
     this.ships = ENTRANCE_SHIPS.map((spec, index) => ({
       image: this.scene.add.image(0, 0, `submarine-${spec.ship}`).setDepth(6),
       label: this.scene.add.text(0, 0, '', { ...style, color: spec.ink, fontSize: '13px',
@@ -88,8 +83,8 @@ export class BaseEntranceBoss {
     this.active = false;
     if (this.state.phase === 'fight') this.audio.setBossMusic(null);
     for (const ship of this.ships) { ship.image.destroy(); ship.label.destroy(); }
-    for (const object of [this.fx, this.bars, this.prompt, this.dialogue, this.next]) object?.destroy();
-    this.fx = this.bars = this.prompt = this.dialogue = this.next = undefined;
+    for (const object of [this.fx, this.bars, this.prompt, this.dialogue]) object?.destroy();
+    this.fx = this.bars = this.prompt = this.dialogue = undefined;
     this.ships = [];
     this.retreat = 0;
     this.shots = [];
@@ -119,7 +114,7 @@ export class BaseEntranceBoss {
 
   handlePointer(x: number, y: number) {
     if (this.talking) {
-      if (this.next?.getBounds().contains(x, y) || this.dialogue?.getBounds().contains(x, y)) this.interact();
+      if (this.dialogue?.contains(x, y)) this.interact();
       return true;
     }
     return Boolean(this.prompt?.visible && this.prompt.getBounds().contains(x, y) && this.interact());
@@ -127,20 +122,15 @@ export class BaseEntranceBoss {
 
   layout() {
     if (!this.active) return;
-    const { width, height } = this.scene.scale;
+    const { width } = this.scene.scale;
     const door = this.host.door();
     this.prompt?.setPosition(Phaser.Math.Clamp(door.x, 77, width - 77), Math.max(105, door.y - 75))
       .setVisible(this.state.phase === 'idle' && this.nearDoor());
-    this.next?.setPosition(width / 2, height - 28).setVisible(this.talking);
-    this.dialogue?.setVisible(this.talking);
     if (this.talking) {
       const lines = this.state.phase === 'intro' ? ENTRANCE_INTRO : ENTRANCE_OUTRO;
       const [speaker, words] = lines[this.state.line];
-      const ink = ENTRANCE_SHIPS.find(ship => ship.name === speaker)?.ink ?? '#e0f2fe';
-      this.dialogue?.setColor(ink).setWordWrapWidth(Math.min(680, width - 42))
-        .setText(`${speaker}\n${words}\n${this.state.line + 1} / ${lines.length}`)
-        .setPosition(width / 2, height - 75);
-    }
+      this.dialogue?.show(speaker, words, this.state.line, lines.length);
+    } else this.dialogue?.hide();
     this.layoutShips();
   }
 
