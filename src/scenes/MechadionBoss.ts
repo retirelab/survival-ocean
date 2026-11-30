@@ -25,6 +25,11 @@ const DODGE: Record<DodgeSide, string> = { bottom: '맨 아래', left: '왼쪽 �
 const SIDES = ['bottom', 'left', 'right'] as const;
 const DESCENT_SECONDS = 3.4;
 const EXPLOSION_SECONDS = 0.8;
+const ATTACK_INTERVAL = 1.08;
+const VOLCANO_SHOTS = 10;
+const VOLCANO_INTERVAL = 0.038;
+const VOLCANO_FLIGHT = 0.24;
+const SWORD_SWING = 0.36;
 
 interface Pattern {
   kind: MechadionAttack;
@@ -32,6 +37,8 @@ interface Pattern {
   count: number;
   aim: Point;
   side: DodgeSide;
+  firing: boolean;
+  hit: Set<number>;
 }
 interface Blast {
   kind: MechadionAttack;
@@ -283,20 +290,22 @@ export class MechadionBoss {
     const targets = this.host.targets();
     const target = targets[this.attackIndex % Math.max(1, targets.length)];
     if (!target) return;
-    const count = kind === 'missiles' ? 15 : kind === 'thunder' ? 4 : 1;
-    const wait = kind === 'mega' ? 2.05 : kind === 'sword' ? 0.98 : kind === 'buster' ? 0.82 : 0.58;
+    const count = kind === 'volcano' ? VOLCANO_SHOTS : kind === 'missiles' ? 15 : kind === 'thunder' ? 4 : 1;
+    const wait = kind === 'mega' ? 2.05 : kind === 'sword' ? 0.98 : kind === 'buster' ? 0.70 : 0.48;
     const { width, height } = this.scene.scale;
     this.patterns.push({ kind, wait: wait + delay, count, aim: { x: target.x / width, y: target.y / height },
-      side: SIDES[Math.floor(Math.random() * SIDES.length)] });
+      side: SIDES[Math.floor(Math.random() * SIDES.length)], firing: false, hit: new Set() });
   }
 
   private origin(kind: MechadionAttack): Point {
     const b = this.bounds();
-    return { x: b.x + b.w * (kind === 'volcano' ? 0.17 : kind === 'sword' ? 0.83 : 0.5), y: b.y + b.h * 0.71 };
+    if (kind === 'volcano') return { x: b.x + b.w * 0.07, y: b.y + b.h * 0.95 };
+    if (kind === 'sword') return { x: b.x + b.w * 0.93, y: b.y + b.h * 0.89 };
+    return { x: b.x + b.w * 0.5, y: b.y + b.h * 0.71 };
   }
 
-  private lane(from: Point, target: Point, turn = 0): Point {
-    const angle = Math.atan2(target.y - from.y, target.x - from.x) + turn;
+  private lane(from: Point, target: Point): Point {
+    const angle = Math.atan2(target.y - from.y, target.x - from.x);
     const length = Math.hypot(this.scene.scale.width, this.scene.scale.height) * 1.18;
     return { x: from.x + Math.cos(angle) * length, y: from.y + Math.sin(angle) * length };
   }
@@ -309,23 +318,26 @@ export class MechadionBoss {
       this.schedule(MECHADION_ATTACKS[this.attackIndex % MECHADION_ATTACKS.length]);
       this.attackIndex++;
       if (this.attackIndex % 4 === 0) this.schedule('thunder', 0.28);
-      this.tillAttack = 1.47;
+      this.tillAttack += ATTACK_INTERVAL;
     }
 
     const announcements: string[] = [];
     for (const pattern of this.patterns) {
       pattern.wait -= dt;
       const target = { x: pattern.aim.x * width, y: pattern.aim.y * height };
-      if (pattern.wait > 0) {
+      if (!pattern.firing && pattern.wait > 0) {
         const name = NAMES[pattern.kind];
         const label = pattern.kind === 'sword' ? `${name} · ${DODGE[pattern.side]}으로 회피` : name;
         if (!announcements.includes(label)) announcements.push(label);
         this.warning(pattern, target);
-        continue;
       }
-      this.release(pattern, target);
-      pattern.count--;
-      pattern.wait = pattern.kind === 'missiles' ? 0.088 : 0.25;
+      const interval = pattern.kind === 'volcano' ? VOLCANO_INTERVAL : pattern.kind === 'missiles' ? 0.064 : 0.19;
+      while (pattern.wait <= 0 && pattern.count > 0) {
+        this.release(pattern, target, dt);
+        pattern.firing = true;
+        pattern.count--;
+        pattern.wait += interval;
+      }
     }
     this.patterns = this.patterns.filter(p => p.count > 0);
     if (announcements.length) this.title?.setText(`메카디온 1890 · ${Math.ceil(this.state.hp)} / 10000\n${announcements.slice(0, 2).join(' · ')}`);
@@ -334,8 +346,28 @@ export class MechadionBoss {
     for (const blast of this.blasts) {
       if (!this.active) return;
       g.lineStyle(Math.max(2, blast.radius * 2), COLOR[blast.kind], 0.59);
-      if (blast.kind === 'sword') this.drawSword(blast.side, 0.62);
-      else if (blast.kind === 'thunder') {
+      let from = blast.from;
+      let to = blast.to;
+      let canHit = true;
+      if (blast.kind === 'volcano') {
+        const tail = 1 - blast.ttl / VOLCANO_FLIGHT;
+        const tip = 1 - (blast.ttl - dt) / VOLCANO_FLIGHT;
+        const along = (t: number) => ({
+          x: Phaser.Math.Linear(blast.from.x, blast.to.x, t),
+          y: Phaser.Math.Linear(blast.from.y, blast.to.y, t),
+        });
+        from = along(Math.max(0, tail - 0.085));
+        to = along(Math.min(1, tip));
+        g.lineStyle(blast.radius * 3.6, 0xff491d, 0.35).lineBetween(from.x, from.y, to.x, to.y);
+        g.lineStyle(blast.radius * 1.6, 0xff9237, 0.96).lineBetween(from.x, from.y, to.x, to.y);
+        g.lineStyle(blast.radius * 0.62, 0xffefae, 0.94).lineBetween(from.x, from.y, to.x, to.y);
+        g.fillStyle(0xffe2a1, 0.94).fillEllipse(to.x, to.y, blast.radius * 1.35, blast.radius * 1.35);
+      } else if (blast.kind === 'sword') {
+        const progress = 1 - Math.max(0, blast.ttl - dt) / SWORD_SWING;
+        this.drawSwordZone(blast.side, 0.25 * (1 - progress));
+        this.drawIceBlade(blast.side, progress, true);
+        canHit = progress >= 0.23;
+      } else if (blast.kind === 'thunder') {
         g.lineStyle(5, COLOR.thunder, 1).lineBetween(blast.to.x - 22, 0, blast.to.x + 11, blast.to.y * 0.62);
         g.lineBetween(blast.to.x + 11, blast.to.y * 0.62, blast.to.x, blast.to.y);
         g.strokeCircle(blast.to.x, blast.to.y, blast.radius);
@@ -345,10 +377,10 @@ export class MechadionBoss {
       }
       for (const p of targets) {
         if (!this.active) return;
-        if (blast.hit.has(p.pilot)) continue;
+        if (!canHit || blast.hit.has(p.pilot)) continue;
         const hit = blast.kind === 'sword' ? !swordSafeZone(blast.side, p.x, p.y, width, height)
           : blast.kind === 'thunder' ? Math.hypot(p.x - blast.to.x, p.y - blast.to.y) <= blast.radius + 12
-            : distanceToSegment(p.x, p.y, blast.from.x, blast.from.y, blast.to.x, blast.to.y) <= blast.radius + 10;
+            : distanceToSegment(p.x, p.y, from.x, from.y, to.x, to.y) <= blast.radius + 10;
         if (!hit) continue;
         blast.hit.add(p.pilot);
         this.host.damage(p.pilot, blast.kind === 'mega' ? MECHADION.megaDamage : MECHADION.attack, NAMES[blast.kind], blast.kind === 'mega');
@@ -376,49 +408,85 @@ export class MechadionBoss {
   private warning(p: Pattern, target: Point) {
     const g = this.effects!;
     const from = this.origin(p.kind);
-    if (p.kind === 'sword') { this.drawSword(p.side, 0.14); return; }
-    if (p.kind === 'thunder') { g.lineStyle(3, COLOR.thunder, 0.72).strokeCircle(target.x, target.y, 32); return; }
-    if (p.kind === 'volcano') {
-      g.lineStyle(12, COLOR.volcano, 0.24);
-      for (const turn of [-0.24, 0, 0.24]) {
-        const edge = this.lane(from, target, turn);
-        g.lineBetween(from.x, from.y, edge.x, edge.y);
-      }
+    if (p.kind === 'sword') {
+      this.drawSwordZone(p.side, 0.14);
+      this.drawIceBlade(p.side, 0, false);
       return;
     }
+    if (p.kind === 'thunder') { g.lineStyle(3, COLOR.thunder, 0.72).strokeCircle(target.x, target.y, 32); return; }
     const to = this.lane(from, target);
+    if (p.kind === 'volcano') {
+      g.lineStyle(13, COLOR.volcano, 0.24).lineBetween(from.x, from.y, to.x, to.y);
+      g.lineStyle(2, 0xffa057, 0.72).lineBetween(from.x, from.y, to.x, to.y);
+      return;
+    }
     const radius = p.kind === 'mega' ? 62 : p.kind === 'buster' ? 43 : 9;
     g.lineStyle(radius * 2, COLOR[p.kind], 0.18).lineBetween(from.x, from.y, to.x, to.y);
     if (p.kind === 'mega') g.fillStyle(COLOR.mega, 0.61).fillCircle(from.x, from.y, 14 + 12 * Math.sin(this.clock * 13) ** 2);
   }
 
-  private drawSword(side: DodgeSide, alpha: number) {
+  private drawSwordZone(side: DodgeSide, alpha: number) {
     const { width, height } = this.scene.scale;
     const g = this.effects!;
     g.fillStyle(COLOR.sword, alpha);
     if (side === 'bottom') g.fillRect(0, 0, width, height * 0.76);
     else if (side === 'left') g.fillRect(width * 0.25, 0, width * 0.75, height);
     else g.fillRect(0, 0, width * 0.75, height);
-    if (alpha > 0.5) {
-      const from = this.origin('sword');
-      g.lineStyle(14, 0xc8f4ff, 0.9);
-      for (let i = 0; i < 5; i++) g.lineBetween(from.x, from.y, width * (0.1 + i * 0.20), height * 0.72);
-    }
   }
 
-  private release(p: Pattern, aim: Point) {
+  private drawIceBlade(side: DodgeSide, progress: number, swinging: boolean) {
+    const g = this.effects!;
+    const { width, height } = this.scene.scale;
+    const from = this.origin('sword');
+    const length = Math.min(width * 0.80, height * 0.99);
+    const grip = length * 0.044;
+    const reversed = side === 'right';
+    const start = reversed ? 3.19 : 1.58;
+    const end = reversed ? 1.78 : side === 'left' ? 2.64 : 3.19;
+    const angleAt = (t: number) => Phaser.Math.Linear(start, end, Math.sin(t * Math.PI / 2));
+    const angle = angleAt(progress);
+    const point = (along: number, across: number) => ({
+      x: from.x + Math.cos(angle) * length * along - Math.sin(angle) * grip * across,
+      y: from.y + Math.sin(angle) * length * along + Math.cos(angle) * grip * across,
+    });
+
+    if (swinging) {
+      for (let i = 1; i <= 6; i++) {
+        const step = progress - i * 0.045;
+        if (step <= 0) break;
+        const trail = angleAt(step);
+        g.lineStyle(grip * (2.2 - i * 0.22), 0x64dfff, (1 - progress * 0.67) * (0.27 - i * 0.027))
+          .lineBetween(from.x + Math.cos(trail) * length * 0.22, from.y + Math.sin(trail) * length * 0.22,
+            from.x + Math.cos(trail) * length, from.y + Math.sin(trail) * length);
+      }
+    }
+
+    const base = point(-0.03, 0);
+    const edge = point(0.21, -1.65);
+    const tip = point(1, 0);
+    const farEdge = point(0.66, 0.90);
+    const heel = point(0.15, 1.23);
+    const ridge = point(0.46, -0.18);
+    const outline = [base, edge, tip, farEdge, heel];
+    const alpha = swinging ? 1 - Math.max(0, progress - 0.78) * 2.2 : 0.74;
+    g.fillStyle(0x2495e1, alpha).fillPoints(outline, true);
+    g.fillStyle(0xd3f9ff, alpha).fillPoints([base, edge, tip, ridge], true);
+    g.fillStyle(0x6be6ff, alpha).fillPoints([base, ridge, tip, farEdge, heel], true);
+    g.lineStyle(Math.max(2, grip * 0.11), 0xecffff, alpha).strokePoints(outline, true);
+    g.lineStyle(Math.max(1, grip * 0.07), 0x216cbe, alpha * 0.79).strokePoints([heel, ridge, tip]);
+    g.fillStyle(0xaaf6ff, alpha).fillCircle(from.x, from.y, grip * 0.57);
+  }
+
+  private release(p: Pattern, aim: Point, dt: number) {
     const from = this.origin(p.kind);
     const { width, height } = this.scene.scale;
+    const to = this.lane(from, aim);
     if (p.kind === 'volcano') {
-      const hit = new Set<number>();
-      for (let i = 0; i < 10; i++) {
-        this.blasts.push({ kind: p.kind, from, to: this.lane(from, aim, (i - 4.5) * 0.053),
-          side: p.side, radius: 9, ttl: 0.26, hit });
-      }
-      this.audio.playShoot();
+      this.blasts.push({ kind: p.kind, from, to, side: p.side, radius: 9,
+        ttl: VOLCANO_FLIGHT + (dt + p.wait), hit: p.hit });
+      if (p.count % 3 === 1) this.audio.playShoot();
       return;
     }
-    const to = this.lane(from, aim);
     if (p.kind === 'missiles') {
       const targets = this.host.targets();
       const player = targets[p.count % Math.max(1, targets.length)] ?? aim;
@@ -432,7 +500,7 @@ export class MechadionBoss {
       y: Phaser.Math.Clamp(aim.y + Math.sin(p.count * 2.6) * (4 - p.count) * 19, 45, height - 24),
     } : to;
     const radius = p.kind === 'mega' ? 62 : p.kind === 'buster' ? 43 : p.kind === 'thunder' ? 34 : 10;
-    this.blasts.push({ kind: p.kind, from, to: strike, side: p.side, radius, ttl: p.kind === 'mega' ? 0.43 : 0.21, hit: new Set() });
+    this.blasts.push({ kind: p.kind, from, to: strike, side: p.side, radius, ttl: p.kind === 'mega' ? 0.43 : p.kind === 'sword' ? SWORD_SWING : 0.21, hit: new Set() });
     if (p.kind === 'thunder') {
       for (let i = 0; i < 14; i++) {
         const angle = i * Math.PI * 2 / 14;
