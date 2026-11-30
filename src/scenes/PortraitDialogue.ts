@@ -15,6 +15,7 @@ export class PortraitDialogue {
   private readonly speaker: Phaser.GameObjects.Text;
   private readonly dialogue: Phaser.GameObjects.Text;
   private readonly next: Phaser.GameObjects.Text;
+  private readonly choices: [Phaser.GameObjects.Text, Phaser.GameObjects.Text];
   private readonly bounds = new Phaser.Geom.Rectangle();
   private readonly portraitBounds = new Phaser.Geom.Polygon();
 
@@ -36,10 +37,14 @@ export class PortraitDialogue {
     this.speaker = add.text(0, 0, '', { fontFamily, color: '#83dfff', fontStyle: 'bold' }).setDepth(74);
     this.dialogue = add.text(0, 0, '', { fontFamily, color: '#f3faff', lineSpacing: 4 }).setDepth(74);
     this.next = add.text(0, 0, '', { fontFamily, color: '#a1d7ef' }).setDepth(74);
+    const addChoice = () => add.text(0, 0, '', {
+      fontFamily, color: '#fef08a', backgroundColor: '#153249', padding: { x: 6, y: 3 },
+    }).setDepth(74);
+    this.choices = [addChoice(), addChoice()];
     this.hide();
   }
 
-  show(name: string, words: string, index: number, total: number) {
+  show(name: string, words: string, index: number, total: number, choices?: readonly [string, string]) {
     const { width, height } = this.scene.scale;
     const compact = width < 500 || height < 380;
     const margin = compact ? 12 : 26;
@@ -59,15 +64,26 @@ export class PortraitDialogue {
     this.speaker.setFontSize(compact ? 12 : 15).setWordWrapWidth(textWidth, true)
       .setText(speakers.join(' · ')).setVisible(true);
     this.dialogue.setFontSize(compact ? 14 : 19).setWordWrapWidth(textWidth, true).setText(words).setVisible(true);
+    this.choices.forEach((choice, i) => {
+      choice.setVisible(choices !== undefined);
+      if (choices) choice.setFontSize(compact ? 13 : 16).setWordWrapWidth(textWidth - 12, true)
+        .setFixedSize(textWidth, 0).setText(`${i + 1}. ${choices[i]}`);
+    });
     this.next.setFontSize(compact ? 10 : 12).setWordWrapWidth(textWidth, true)
-      .setText(`${index + 1}/${total}    다음 ▶  F / Xbox A / 터치`).setVisible(true);
+      .setText(choices ? '선택 · 1 / 2 / Xbox A·B / 터치' : `${index + 1}/${total}    다음 ▶  F / Xbox A / 터치`)
+      .setVisible(true);
 
+    const choicesHeight = choices ? this.choices[0].height + this.choices[1].height + 12 : 0;
     const boxHeight = Math.max(compact ? 72 : 96,
-      this.speaker.height + this.dialogue.height + this.next.height + inset * 2 + 9);
+      this.speaker.height + this.dialogue.height + choicesHeight + this.next.height + inset * 2 + 9);
     const top = bottom - boxHeight;
     const portraitTop = bottom - Math.max(size, boxHeight);
     this.speaker.setPosition(textLeft, top + inset);
     this.dialogue.setPosition(textLeft, this.speaker.y + this.speaker.height + 3);
+    if (choices) {
+      this.choices[0].setPosition(textLeft, this.dialogue.y + this.dialogue.height + 6);
+      this.choices[1].setPosition(textLeft, this.choices[0].y + this.choices[0].height + 6);
+    }
     this.next.setPosition(textLeft, bottom - inset - this.next.height);
 
     const shape = [
@@ -105,12 +121,16 @@ export class PortraitDialogue {
     return this.panel.visible && (this.bounds.contains(x, y) || this.portraitBounds.contains(x, y));
   }
 
+  choiceAt(x: number, y: number) {
+    return this.choices.findIndex(choice => choice.visible && choice.getBounds().contains(x, y));
+  }
+
   hide() {
-    for (const item of [this.panel, this.frame, ...this.portraits, this.speaker, this.dialogue, this.next]) item.setVisible(false);
+    for (const item of [this.panel, this.frame, ...this.portraits, this.speaker, this.dialogue, this.next, ...this.choices]) item.setVisible(false);
   }
 
   destroy() {
-    for (const item of [this.panel, this.frame, ...this.portraits, this.speaker, this.dialogue, this.next, this.clip]) item.destroy();
+    for (const item of [this.panel, this.frame, ...this.portraits, this.speaker, this.dialogue, this.next, ...this.choices, this.clip]) item.destroy();
     this.mask.destroy();
   }
 }

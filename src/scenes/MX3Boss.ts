@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { PortraitDialogue } from './PortraitDialogue';
 import type { GameAudio } from '../audio/GameAudio';
 import { advanceMX3Dialogue, damageMX3, MX3, MX3_CHOICES, MX3_INTRO, MX3_OUTRO, MX3_REWARDS,
   mx3MissileSpeed, newMX3, type MX3Save } from '../game/MX3';
@@ -29,10 +30,8 @@ export class MX3Boss {
   private active = false;
   private art?: Phaser.GameObjects.Graphics;
   private effects?: Phaser.GameObjects.Graphics;
-  private panel?: Phaser.GameObjects.Graphics;
   private prompt?: Phaser.GameObjects.Text;
-  private subtitle?: Phaser.GameObjects.Text;
-  private options: Phaser.GameObjects.Text[] = [];
+  private dialogue?: PortraitDialogue;
   private beams: Projectile[] = [];
   private missiles: Missile[] = [];
   private bombs: Bomb[] = [];
@@ -57,11 +56,9 @@ export class MX3Boss {
     this.cooldown = 1.6;
     this.art = this.scene.add.graphics().setDepth(4);
     this.effects = this.scene.add.graphics().setDepth(12);
-    this.panel = this.scene.add.graphics().setDepth(71);
     const style = { fontFamily: 'system-ui, sans-serif', fontSize: '15px', color: '#f1f5f9' };
     this.prompt = this.scene.add.text(0, 0, '', { ...style, align: 'center', backgroundColor: '#15132b', padding: { x: 8, y: 5 } }).setOrigin(0.5).setDepth(29);
-    this.subtitle = this.scene.add.text(0, 0, '', style).setDepth(72);
-    this.options = [0, 1].map(() => this.scene.add.text(0, 0, '', { ...style, color: '#fef08a' }).setDepth(72));
+    this.dialogue = new PortraitDialogue(this.scene);
     this.layout();
     if (this.state.phase === 'fight') this.audio.setBossMusic(BOSS_TRACKS.mx3);
   }
@@ -71,10 +68,9 @@ export class MX3Boss {
     this.active = false;
     if (this.state.phase === 'fight') this.audio.setBossMusic(null);
     this.clearAttacks();
-    for (const object of [this.art, this.effects, this.panel, this.prompt, this.subtitle, ...this.options]) object?.destroy();
-    this.art = this.effects = this.panel = undefined;
-    this.prompt = this.subtitle = undefined;
-    this.options = [];
+    for (const object of [this.art, this.effects, this.prompt, this.dialogue]) object?.destroy();
+    this.art = this.effects = undefined;
+    this.prompt = this.dialogue = undefined;
   }
 
   layout() {
@@ -145,49 +141,26 @@ export class MX3Boss {
   }
 
   private drawDialogue() {
-    if (!this.panel || !this.subtitle) return;
-    this.panel.clear();
-    this.subtitle.setVisible(this.talking);
-    for (const option of this.options) option.setVisible(this.choosing);
-    if (!this.talking) return;
-    const { width, height } = this.scene.scale;
-    const w = Math.min(720, width - 24);
-    const x = (width - w) / 2;
+    if (!this.talking) { this.dialogue?.hide(); return; }
     const intro = this.state.phase === 'intro';
-    const chosen = !intro && this.state.line === 2 ? this.state.choice : undefined;
-    const speaker = (intro && this.state.line === MX3_INTRO.length - 1) || chosen !== undefined ? '주인공' : '???';
-    const line = chosen !== undefined ? `${MX3_CHOICES[chosen]}${chosen === 1 ? ' (놀리듯)' : ''}`
-      : intro ? MX3_INTRO[this.state.line] : MX3_OUTRO[this.state.line];
-    this.subtitle.setWordWrapWidth(w - 32).setText(this.choosing ? '주인공 · 대사 선택 (1·2 / 터치 / Xbox A·B)' : `${speaker}  ${line}\n\nF / 자막 터치 / Xbox A · 다음`);
-    let panelHeight = this.subtitle.height + 30;
+    const lines = intro ? MX3_INTRO : MX3_OUTRO;
+    const index = this.state.line;
+    const choices = [MX3_CHOICES[0], `${MX3_CHOICES[1]} (놀리듯)`] as const;
     if (this.choosing) {
-      this.options.forEach((option, i) => {
-        const tone = i === 1 ? ' (놀리듯)' : '';
-        option.setWordWrapWidth(w - 32).setText(`${i + 1}. ${MX3_CHOICES[i]}${tone}`);
-        panelHeight += option.height + 14;
-      });
+      this.dialogue?.show('주인공', '대사를 선택하세요.', index, lines.length, choices);
+      return;
     }
-    const y = height - panelHeight - 14;
-    this.panel.fillStyle(0x0f1329, .97).fillRoundedRect(x, y, w, panelHeight, 14);
-    this.panel.lineStyle(2, 0xb4a1f4, .9).strokeRoundedRect(x, y, w, panelHeight, 14);
-    this.subtitle.setPosition(x + 16, y + 14);
-    let optionY = y + this.subtitle.height + 28;
-    for (const option of this.options) {
-      option.setPosition(x + 16, optionY);
-      optionY += option.height + 14;
-    }
+    const chosen = !intro && index === 2 ? this.state.choice : undefined;
+    const speaker = (intro && index === lines.length - 1) || chosen !== undefined ? '주인공' : '???';
+    this.dialogue?.show(speaker, chosen === undefined ? lines[index] : choices[chosen], index, lines.length);
   }
 
   handlePointer(x: number, y: number, onCollectButton: boolean) {
     if (!this.talking) return false;
     if (this.choosing) {
-      const index = this.options.findIndex(option => {
-        const bounds = option.getBounds();
-        return x >= bounds.x - 10 && x <= this.scene.scale.width - bounds.x + 10 &&
-          y >= bounds.y - 5 && y <= bounds.bottom + 5;
-      });
+      const index = this.dialogue?.choiceAt(x, y);
       if (index === 0 || index === 1) this.advance(index);
-    } else if (onCollectButton || y >= (this.subtitle?.y ?? Infinity) - 14) {
+    } else if (onCollectButton || this.dialogue?.contains(x, y)) {
       this.advance();
     }
     return true;
