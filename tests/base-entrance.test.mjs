@@ -5,7 +5,6 @@ import {
   advanceBaseEntrance, baseEntranceUnlocked, damageEntranceShip, isBaseEntranceSave, moveEntranceShip, newBaseEntrance,
 } from '../.test-build/BaseEntrance.js';
 import { newMX3 } from '../.test-build/MX3.js';
-import { MAX_ZONE_INDEX } from '../.test-build/SaveGame.js';
 import { BOSS_TRACKS, ZONE_TRACKS } from '../.test-build/ZoneMusic.js';
 
 test('the surface route unlocks on the first defeat of M-X 3', () => {
@@ -14,7 +13,7 @@ test('the surface route unlocks on the first defeat of M-X 3', () => {
   assert.equal(baseEntranceUnlocked({ ...newMX3(), phase: 'fight' }), false);
   assert.equal(baseEntranceUnlocked({ hp: 0, phase: 'outro', line: 0 }), true);
   assert.equal(baseEntranceUnlocked({ hp: 0, phase: 'cleared', line: 0, choice: 0 }), true);
-  assert.equal(MAX_ZONE_INDEX, BASE_ENTRANCE_ZONE);
+  assert.equal(BASE_ENTRANCE_ZONE, 12);
   assert.ok(ZONE_TRACKS[BASE_ENTRANCE_ZONE]);
   assert.equal(BOSS_TRACKS.baseEntrance, 'base-entrance-battle.mp3');
 });

@@ -1,3 +1,4 @@
+import { GELATON_LOOT, WAREHOUSE_ZONE, rollAtWall, ROLL_VECTORS } from '../.test-build/Gelaton.js';
 import { BASE_ENTRANCE_ZONE } from '../.test-build/BaseEntrance.js';
 import { test, beforeEach } from 'node:test';
 import { craftOrEquip, damageEquippedSubmarine, emptyResources, repairSeconds } from '../.test-build/Submarines.js';
@@ -32,6 +33,34 @@ test('final boss progress requires all three elemental submarines to have retrea
   data.baseEntrance.phase = 'cleared';
   assert.equal(writeSave(data), true);
   assert.deepEqual(readSave().data, data);
+});
+
+test('warehouse saves require the trio to retreat and retain retry and harvesting progress', () => {
+  const data = { ...sample(), zoneIndex: WAREHOUSE_ZONE,
+    mx3: { phase: 'cleared', line: 0, hp: 0, choice: 0 }, baseEntrance: { phase: 'outro', line: 2, hp: [0, 0, 0] } };
+  assert.equal(writeSave(data), false);
+  data.baseEntrance = { phase: 'cleared', line: 0, hp: [0, 0, 0] };
+  assert.equal(writeSave(data), true);
+  assert.equal(restoreShipwreckAccess(readSave().data), true);
+  data.zoneIndex = 0;
+  data.gelaton = { phase: 'retry', line: 0, choice: 1, harvested: 0 };
+  assert.equal(writeSave(data), true);
+  assert.deepEqual(readSave().data.gelaton, data.gelaton);
+  data.zoneIndex = WAREHOUSE_ZONE;
+  data.gelaton = { phase: 'corpse', line: 0, choice: 1, harvested: 2 };
+  assert.equal(writeSave(data), true);
+  data.gelaton.harvested = GELATON_LOOT.length;
+  assert.equal(writeSave(data), false);
+});
+
+test('Gelaton Roll turns 90 degrees at every wall and exits corners toward the arena', () => {
+  const hits = [[{ x: 95, y: 10 }, 0, 1], [{ x: 95, y: 75 }, 1, 2],
+    [{ x: 5, y: 75 }, 2, 3], [{ x: 5, y: 5 }, 3, 0]];
+  for (const [point, heading, expected] of hits) {
+    const turned = rollAtWall(point, heading, 100, 80);
+    assert.equal(turned, expected);
+    assert.equal(Math.abs(ROLL_VECTORS[heading].x * ROLL_VECTORS[turned].x + ROLL_VECTORS[heading].y * ROLL_VECTORS[turned].y), 0);
+  }
 });
 
 test('empty slot is distinct from an unreadable save', () => {
@@ -139,7 +168,7 @@ test('four mining rocks round-trip while older two-rock saves remain valid', () 
 });
 
 test('post-dragon depths and expanded levels can be saved and loaded', () => {
-  for (const zoneIndex of [4, 5, 7, FIRST_GLACIAL_PASSAGE, SECOND_GLACIAL_PASSAGE, MAX_ZONE_INDEX]) {
+  for (const zoneIndex of [4, 5, 7, FIRST_GLACIAL_PASSAGE, SECOND_GLACIAL_PASSAGE, BASE_ENTRANCE_ZONE]) {
     const data = { ...sample(), zoneIndex, level: 40,
       progress: { maxLevelExpanded: true, dragonPassUnlocked: true } };
     if (zoneIndex === BASE_ENTRANCE_ZONE) {
