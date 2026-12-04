@@ -1,5 +1,6 @@
 /** 가방 수조의 아이템 보관소: 광석, 식물, 소재(보스별) 칸과 그림을 정합니다. */
 import { ALL_MINERALS } from './Submarines.js';
+import { MEGALODON_MATERIALS } from './Megalodon.js';
 import { CROPS } from './Crops.js';
 
 /** 그림 파일 경로(public 기준) 또는 그림이 없을 때 쓸 이모지 */
@@ -53,6 +54,11 @@ export const MATERIAL_GROUPS: StorageGroup[] = [
     { name: '수룡의 불멸의 꼬리가시', image: png('boss/abyss-loot-tail-spike') },
     { name: '수룡의 퇴화된 날개', image: png('boss/abyss-loot-wing') },
     { name: '수룡의 머리뼈+', image: png('boss/abyss-loot-skull-plus') },
+  ] },
+  { title: '메갈로돈 소재', items: [
+    { name: MEGALODON_MATERIALS.tooth, emoji: '🦷' },
+    { name: MEGALODON_MATERIALS.scale, emoji: '💠' },
+    { name: MEGALODON_MATERIALS.meat, emoji: '🥩' },
   ] },
   { title: 'M-X 3 전리품', items: [
     { name: '치유의 보석', emoji: '💚' },

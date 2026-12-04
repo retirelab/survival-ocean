@@ -1,3 +1,5 @@
+import { MegalodonBoss } from './MegalodonBoss';
+import { DEATH_VALLEY_ZONE, DEEP_ZONE, RUINED_PASSAGE_ZONE, deathValleyUnlocked } from '../game/Megalodon';
 import { GelatonBoss } from './GelatonBoss';
 import { GELATON, WAREHOUSE_ZONE, warehouseUnlocked } from '../game/Gelaton';
 import { MechadionBoss } from './MechadionBoss';
@@ -137,7 +139,7 @@ interface DragonDangerZone {
 const ZONES: ZoneConfig[] = [
   { id: 0, name: '초심층', minDepth: 0, maxDepth: 100, reqLevel: 1, topColor: 0x38bdf8, bottomColor: 0x0369a1, background: 'shallows' },
   { id: 1, name: '중심층', minDepth: 100, maxDepth: 200, reqLevel: 5, topColor: 0x0284c7, bottomColor: 0x1e3a8a, background: 'midwater-coral' },
-  { id: 2, name: '심해', minDepth: 200, maxDepth: 300, reqLevel: 10, topColor: 0x1e1b4b, bottomColor: 0x0f172a, background: 'deep-trench-dark' },
+  { id: DEEP_ZONE, name: '심해', minDepth: 200, maxDepth: 300, reqLevel: 10, topColor: 0x1e1b4b, bottomColor: 0x0f172a, background: 'deep-trench-dark' },
   { id: 3, name: '지하세계', minDepth: 300, maxDepth: 400, reqLevel: 18, topColor: 0x0f172a, bottomColor: 0x042f2e, background: 'underworld-dim' },
   { id: 4, name: '빙하수 골짜기', minDepth: 400, maxDepth: 500, reqLevel: 18, topColor: 0x075985, bottomColor: 0x0c4a6e, background: 'glacial' },
   { id: 5, name: '지하세계 2층', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x172554, bottomColor: 0x111827, background: 'underworld-badlands' },
@@ -150,6 +152,8 @@ const ZONES: ZoneConfig[] = [
   { id: SHIPWRECK_ZONE_INDEX, name: '난파선 내부', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x101f24, bottomColor: 0x17120e, background: 'shipwreck-interior' },
   { id: BASE_ENTRANCE_ZONE, name: '비밀기지 현관문 앞', minDepth: 20, maxDepth: 95, reqLevel: 1, topColor: 0x071922, bottomColor: 0x041015, background: 'base-entrance', backgroundFocusX: 0.35 },
   { id: WAREHOUSE_ZONE, name: '망가진 창고', minDepth: 500, maxDepth: 600, reqLevel: 18, topColor: 0x102738, bottomColor: 0x09131d, background: 'damaged-warehouse' },
+  { id: RUINED_PASSAGE_ZONE, name: '심해에 파괴된 작은 통로', minDepth: 200, maxDepth: 300, reqLevel: 1, topColor: 0x062339, bottomColor: 0x041320, background: 'ruined-passage' },
+  { id: DEATH_VALLEY_ZONE, name: '죽음의 골짜기', minDepth: 200, maxDepth: 300, reqLevel: 1, topColor: 0x062c38, bottomColor: 0x030d16, background: 'death-valley', backgroundFocusX: 0.53 },
 ];
 
 const SHALLOW_FISH: FishSpec[] = [
@@ -424,6 +428,7 @@ export class OceanScene extends Phaser.Scene {
   private baseEntrance!: BaseEntranceBoss;
   private mechadion!: MechadionBoss;
   private gelaton!: GelatonBoss;
+  private megalodon!: MegalodonBoss;
   private snowSlow = 0;
   private auraTimer = 0;
 
@@ -494,6 +499,7 @@ export class OceanScene extends Phaser.Scene {
     MechadionBoss.preload(this);
     PortraitDialogue.preload(this);
     GelatonBoss.preload(this);
+    MegalodonBoss.preload(this);
     AbyssDragonBoss.preload(this);
     for (const key of new Set(Object.values(MINERAL_ICONS))) this.load.image(key, `assets/items/${key}.png`);
     this.load.image('loot-helicoprion-jaw', 'assets/items/loot-helicoprion-jaw.png');
@@ -656,6 +662,7 @@ export class OceanScene extends Phaser.Scene {
       player: () => ({ x: this.player.x, y: this.player.y }),
       damagePlayer: (amount, attacker, combo) => { this.damagePlayer(amount, attacker, false, combo); },
       interruptInput: () => this.resetHeldInput(),
+      recordDefeat: () => this.saveBossProgress(),
       knockPlayer: (dx, dy) => { this.helicoprionKnockback = { dx, dy, remaining: 0.26 }; },
       showNotice: message => this.showNotice(message),
       setHarvestButton: visible => {
@@ -780,6 +787,34 @@ export class OceanScene extends Phaser.Scene {
       },
     });
 
+    this.megalodon = new MegalodonBoss(this, this.audio, {
+      targets: () => this.combatTargets(),
+      mound: () => this.zoneScenery.backdropPoint(0.53, 0.60) ?? { x: this.scale.width * 0.53, y: this.scale.height * 0.60 },
+      damage: (pilot, amount, label, bite) => {
+        if (pilot === 0) {
+          if (!bite && this.playerInvuln > 0) return false;
+          return !this.damagePlayer(amount, `메갈로돈 · ${label}`, false, Boolean(bite));
+        }
+        const guest = this.guests[pilot - 1];
+        if (guest) this.damageGuest(guest, amount);
+        return false;
+      },
+      moveCaptured: point => this.player.setPosition(
+        Phaser.Math.Clamp(point.x, 24, this.scale.width - 24),
+        Phaser.Math.Clamp(point.y, 24, this.scale.height - 24)),
+      stopInput: () => this.resetHeldInput(),
+      notice: message => this.showNotice(message),
+      harvestButton: visible => {
+        this.harvestBtnBg.setVisible(visible);
+        this.harvestBtnText.setVisible(visible);
+      },
+      loot: item => {
+        this.dragonLoot.push(item);
+        this.updateHud();
+      },
+      save: () => this.saveBossProgress(),
+    });
+
     this.pauseControls = new PauseControls({
       pause: () => {
         this.resetHeldInput();
@@ -848,6 +883,7 @@ export class OceanScene extends Phaser.Scene {
       this.baseEntrance.leave();
       this.mechadion.leave();
       this.gelaton.leave();
+      this.megalodon.leave();
       this.bagAquarium?.destroy();
       this.submarinePanel?.destroy();
       this.pauseControls?.destroy();
@@ -1109,6 +1145,7 @@ export class OceanScene extends Phaser.Scene {
       baseEntrance: this.baseEntrance.snapshot(),
       mechadion: this.mechadion.snapshot(),
       gelaton: this.gelaton.snapshot(),
+      megalodon: this.megalodon.snapshot(),
       ores: this.oreNodes.map(ore => ({ id: ore.id, remaining: ore.remaining, respawn: ore.respawnRemaining })),
       crops: { ...this.cropInventory },
       grasses: this.grassStates.map(grass => ({ ...grass })),
@@ -1179,6 +1216,8 @@ export class OceanScene extends Phaser.Scene {
     this.mechadion.load(save.mechadion);
     this.gelaton.leave();
     this.gelaton.load(save.gelaton);
+    this.megalodon.leave();
+    this.megalodon.load(save.megalodon);
     const { width, height } = this.scale;
     this.changeZone(save.zoneIndex, Phaser.Math.Clamp(save.player.y * height, 28, height - 28), false);
     this.player.x = Phaser.Math.Clamp(save.player.x * width, 24, width - 24);
@@ -1326,8 +1365,11 @@ export class OceanScene extends Phaser.Scene {
 
       if (this.gelaton.handlePointer(px, py) || this.mechadion.handlePointer(px, py) || this.baseEntrance.handlePointer(px, py)) return;
       if (this.mx3Boss.handlePointer(px, py, Phaser.Math.Distance.Between(px, py, this.collectBtnBg.x, this.collectBtnBg.y) <= 38)) return;
-      if (this.helicoprion.holdingPlayer) {
-        if (Phaser.Math.Distance.Between(px, py, this.shootBtnBg.x, this.shootBtnBg.y) <= 48) this.helicoprion.escapePress();
+      if (this.helicoprion.holdingPlayer || this.megalodon.holdingPlayer) {
+        if (Phaser.Math.Distance.Between(px, py, this.shootBtnBg.x, this.shootBtnBg.y) <= 48) {
+          if (this.megalodon.holdingPlayer) this.megalodon.escapePress();
+          else this.helicoprion.escapePress();
+        }
         return;
       }
 
@@ -2199,6 +2241,7 @@ export class OceanScene extends Phaser.Scene {
     this.baseEntrance?.layout();
     this.mechadion?.layout();
     this.gelaton?.layout();
+    this.megalodon?.layout();
     this.updateMiningInteraction();
     if (this.menuMode) this.rebuildMenu();
     if (this.guests.length) this.teleportGuests = true;
@@ -2556,6 +2599,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === NEST_ZONE_INDEX) this.helicoprion.tryHarvest();
     else if (this.zoneIndex === ABYSS_ZONE_INDEX) this.abyssDragon.tryHarvest();
     else if (this.zoneIndex === WAREHOUSE_ZONE) this.gelaton.tryHarvest();
+    else if (this.zoneIndex === DEATH_VALLEY_ZONE) this.megalodon.tryHarvest();
     else this.tryHarvestDragon();
   }
 
@@ -2767,6 +2811,15 @@ export class OceanScene extends Phaser.Scene {
     this.layoutOreNodes(width, height);
 
     const g = this.decoGraphics;
+    const valleyPassage = this.zoneIndex === RUINED_PASSAGE_ZONE;
+    const valley = this.zoneIndex === DEATH_VALLEY_ZONE;
+    const unlockedDeep = this.zoneIndex === DEEP_ZONE && deathValleyUnlocked(this.helicoprion.snapshot());
+    if (valleyPassage || valley || unlockedDeep) {
+      const y = height * 0.54;
+      g.fillStyle(0x7bd9e4, 0.86);
+      if (valleyPassage || valley) g.fillTriangle(7, y, 24, y - 9, 24, y + 9);
+      if (valleyPassage || unlockedDeep) g.fillTriangle(width - 7, y, width - 24, y - 9, width - 24, y + 9);
+    }
     if (this.zoneIndex === 0 && baseEntranceUnlocked(this.mx3Boss.snapshot())) {
       g.fillStyle(0x67e8f9, 0.24).fillCircle(15, height * 0.54, 17);
       g.fillStyle(0xa5f3fc, 0.9).fillTriangle(6, height * 0.54, 24, height * 0.54 - 9, 24, height * 0.54 + 9);
@@ -3245,7 +3298,7 @@ export class OceanScene extends Phaser.Scene {
   }
 
   private fireBullet() {
-    if (this.helicoprion.holdingPlayer) return;
+    if (this.helicoprion.holdingPlayer || this.megalodon.holdingPlayer) return;
     const ship = this.fleet.equipped;
     // 브레스·화염방사·차지·대시는 발사 버튼을 누르고 떼는 동작으로 update에서 처리합니다.
     if (holdWeapon(ship) || ship === 'mega_voltage' || ship === 'sword_crusher') { this.releaseAimAfterShot(); return; }
@@ -3362,6 +3415,7 @@ export class OceanScene extends Phaser.Scene {
       this.mx3Boss.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === BASE_ENTRANCE_ZONE) return this.baseEntrance.hitSegment(ax, ay, bx, by, radius, damage);
     if (this.zoneIndex === WAREHOUSE_ZONE) return this.gelaton.hitSegment(ax, ay, bx, by, radius, damage);
+    if (this.zoneIndex === DEATH_VALLEY_ZONE) return this.megalodon.hitSegment(ax, ay, bx, by, radius, damage);
     return false;
   }
 
@@ -3376,7 +3430,7 @@ export class OceanScene extends Phaser.Scene {
     this.fireWasDown = fireDown;
     this.dashCooldown = Math.max(0, this.dashCooldown - rawDt);
     this.breathGraphics.clear();
-    if (this.helicoprion.holdingPlayer) return;
+    if (this.helicoprion.holdingPlayer || this.megalodon.holdingPlayer) return;
     this.breathDamageTimer = Math.max(0, this.breathDamageTimer - dt);
 
     if (ship === 'rainbow') {
@@ -3782,6 +3836,7 @@ export class OceanScene extends Phaser.Scene {
   private changeZone(nextIndex: number, spawnY: number, playSound = true) {
     const previousZoneIndex = this.zoneIndex;
     this.gelaton.leave();
+    this.megalodon.leave();
     if (previousZoneIndex === WAREHOUSE_ZONE) this.helicoprionKnockback = undefined;
     if (previousZoneIndex === DRAGON_ZONE_INDEX) this.setDragonZoneVisibility(false);
     if (previousZoneIndex === NEST_ZONE_INDEX) {
@@ -3801,8 +3856,8 @@ export class OceanScene extends Phaser.Scene {
     this.fishList = [];
     this.zoneIndex = nextIndex;
     if (this.guests.length) this.teleportGuests = true;
-    if (this.guests.length || [BASE_ENTRANCE_ZONE, WAREHOUSE_ZONE].includes(nextIndex) ||
-        [BASE_ENTRANCE_ZONE, WAREHOUSE_ZONE].includes(previousZoneIndex)) {
+    const combatZones = [BASE_ENTRANCE_ZONE, WAREHOUSE_ZONE, RUINED_PASSAGE_ZONE, DEATH_VALLEY_ZONE];
+    if (this.guests.length || combatZones.includes(nextIndex) || combatZones.includes(previousZoneIndex)) {
       for (const bullet of this.bullets) bullet.gfx.destroy();
       this.bullets = [];
     }
@@ -3840,6 +3895,7 @@ export class OceanScene extends Phaser.Scene {
       this.mechadion.enter(mechadionUnlocked(this.baseEntrance.snapshot()));
     }
     if (this.zoneIndex === BASE_ENTRANCE_ZONE) this.baseEntrance.enter();
+    if (this.zoneIndex === DEATH_VALLEY_ZONE) this.megalodon.enter();
     if (this.zoneIndex === WAREHOUSE_ZONE) this.gelaton.enter('warehouse');
     else if (this.gelaton.following) this.gelaton.enter('escort');
     this.updateHud();
@@ -3961,14 +4017,16 @@ export class OceanScene extends Phaser.Scene {
       return;
     }
 
-    if (!this.helicoprion.holdingPlayer && this.gamepad.justPressed(PAD.lt) && this.bagAquarium?.show()) return;
+    if (!this.helicoprion.holdingPlayer && !this.megalodon.holdingPlayer && this.gamepad.justPressed(PAD.lt) && this.bagAquarium?.show()) return;
 
-    if (this.helicoprion.holdingPlayer && (this.gamepad.firePressed || (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace)))) {
-      this.helicoprion.escapePress();
+    if ((this.helicoprion.holdingPlayer || this.megalodon.holdingPlayer) &&
+        (this.gamepad.firePressed || (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace)))) {
+      if (this.megalodon.holdingPlayer) this.megalodon.escapePress();
+      else this.helicoprion.escapePress();
     }
     if (this.teleportGuests) this.placeGuestsNearHost();
-    const heldByHelicoprion = this.helicoprion.holdingPlayer;
-    if (!heldByHelicoprion) this.updateAimingInput();
+    const heldByBoss = this.helicoprion.holdingPlayer || this.megalodon.holdingPlayer;
+    if (!heldByBoss) this.updateAimingInput();
     const dt = rawDt * (this.aiming ? 0.25 : 1);
     this.armorRemaining = Math.max(0, this.armorRemaining - rawDt);
     const moveDt = Math.max(0, rawDt - this.playerParalysis) * (this.aiming ? 0.25 : 1) * (this.snowSlow > 0 ? 0.5 : 1);
@@ -4062,7 +4120,7 @@ export class OceanScene extends Phaser.Scene {
       this.player.x = Phaser.Math.Clamp(this.player.x + knockback.dx * fraction, 30, width - 30);
       this.player.y = Phaser.Math.Clamp(this.player.y + knockback.dy * fraction, 30, height - 24);
       if (knockback.remaining <= 0) this.helicoprionKnockback = undefined;
-    } else if (!this.aiming && !heldByHelicoprion) {
+    } else if (!this.aiming && !heldByBoss) {
       const speed = this.speed * this.mechadion.pilotSpeedMultiplier;
       const dx = vx * speed * moveDt;
       const dy = vy * speed * moveDt;
@@ -4079,7 +4137,7 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === ABYSS_ZONE_INDEX && this.abyssDragon.blocksPlayer(this.player.x, this.player.y)) {
       this.player.setPosition(previousPlayerX, previousPlayerY);
     }
-    if (!heldByHelicoprion && !knockback) this.updateSawContact(previousPlayerX, previousPlayerY);
+    if (!heldByBoss && !knockback) this.updateSawContact(previousPlayerX, previousPlayerY);
     this.drawAimGuide();
     this.updateMiningInteraction();
 
@@ -4091,7 +4149,7 @@ export class OceanScene extends Phaser.Scene {
       this.player.scaleX = 1;
     }
 
-    if (!heldByHelicoprion && this.keySpace) {
+    if (!heldByBoss && this.keySpace) {
       if (this.autoFireEnabled && this.keySpace.isDown && this.shootCooldown <= 0) {
         this.fireBullet();
       } else if (!this.autoFireEnabled && Phaser.Input.Keyboard.JustDown(this.keySpace)) {
@@ -4099,10 +4157,10 @@ export class OceanScene extends Phaser.Scene {
       }
     }
     this.refreshShipwreckPortal();
-    if (!heldByHelicoprion && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV)) {
+    if (!heldByBoss && this.keyV && Phaser.Input.Keyboard.JustDown(this.keyV)) {
       if (this.gelaton.interact() || this.mechadion.interact() || this.baseEntrance.interact() || this.useShipwreckPortal()) return;
     }
-    if (!heldByHelicoprion) {
+    if (!heldByBoss) {
       if (this.gamepad.firePressed || (this.gamepad.fireDown && this.autoFireEnabled && this.shootCooldown <= 0)) this.fireBullet();
       if (this.gamepad.justPressed(PAD.rb)) this.tryElectricShock();
       if (this.gamepad.justPressed(PAD.a)) {
@@ -4117,7 +4175,7 @@ export class OceanScene extends Phaser.Scene {
         else if (this.mineBtnBg.visible) this.tryMineNearbyOre();
       }
     }
-    if (!heldByHelicoprion && this.keyB && Phaser.Input.Keyboard.JustDown(this.keyB)) this.tryElectricShock();
+    if (!heldByBoss && this.keyB && Phaser.Input.Keyboard.JustDown(this.keyB)) this.tryElectricShock();
     if (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF)) {
       this.tryCollectNearbyFish();
       if (this.mx3Boss.talking || this.baseEntrance.talking || this.mechadion.locksInput) return;
@@ -4158,6 +4216,19 @@ export class OceanScene extends Phaser.Scene {
     if (this.zoneIndex === BASE_ENTRANCE_ZONE && this.player.x >= width - 26 && !this.baseEntrance.exitLocked) {
       this.player.x = 66;
       this.changeZone(0, height * 0.54);
+      return;
+    }
+
+    if (this.player.x >= width - 26 && (this.zoneIndex === RUINED_PASSAGE_ZONE ||
+        this.zoneIndex === DEEP_ZONE && deathValleyUnlocked(this.helicoprion.snapshot()))) {
+      this.player.x = 66;
+      this.changeZone(this.zoneIndex === DEEP_ZONE ? RUINED_PASSAGE_ZONE : DEATH_VALLEY_ZONE, height * 0.54);
+      return;
+    }
+    if (this.player.x <= 26 && (this.zoneIndex === RUINED_PASSAGE_ZONE ||
+        this.zoneIndex === DEATH_VALLEY_ZONE && !this.megalodon.exitLocked)) {
+      this.player.x = width - 66;
+      this.changeZone(this.zoneIndex === DEATH_VALLEY_ZONE ? RUINED_PASSAGE_ZONE : DEEP_ZONE, height * 0.54);
       return;
     }
 
@@ -4214,7 +4285,7 @@ export class OceanScene extends Phaser.Scene {
     const zoneBeforeBoss = this.zoneIndex;
     this.updateDragon(dt);
     if (this.zoneIndex !== zoneBeforeBoss) return;
-    this.helicoprion.update(heldByHelicoprion ? rawDt : dt);
+    this.helicoprion.update(heldByBoss ? rawDt : dt);
     // 보스 공격으로 쓰러지면 초심층으로 이동하므로 이번 프레임은 여기서 끝냅니다.
     if (this.zoneIndex !== zoneBeforeBoss) return;
     this.abyssDragon.update(dt);
@@ -4223,6 +4294,8 @@ export class OceanScene extends Phaser.Scene {
     this.baseEntrance.update(dt);
     this.mechadion.update(dt);
     this.gelaton.update(dt, rawDt, Boolean(this.keyH?.isDown) || this.gamepad.down(PAD.a));
+    if (this.zoneIndex !== zoneBeforeBoss) return;
+    this.megalodon.update(dt, rawDt);
     if (this.zoneIndex !== zoneBeforeBoss || this.mx3Boss.talking || this.baseEntrance.talking) return;
     if (this.gelaton.locksInput) return;
     this.updateShipWeapons(dt, rawDt);
@@ -4264,6 +4337,8 @@ export class OceanScene extends Phaser.Scene {
       } else if (this.zoneIndex === ABYSS_ZONE_INDEX && this.abyssDragon.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) {
         hit = true;
       }
+      if (this.zoneIndex === DEATH_VALLEY_ZONE &&
+          this.megalodon.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) hit = true;
       if (this.zoneIndex === WAREHOUSE_ZONE &&
           this.gelaton.hitSegment(previousX, previousY, b.gfx.x, b.gfx.y, 0, b.damage)) hit = true;
       if (this.zoneIndex === BASE_ENTRANCE_ZONE &&

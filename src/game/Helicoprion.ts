@@ -98,6 +98,7 @@ export interface HelicoprionSave {
   /** 사체에서 갈무리한 횟수. hp 0·respawn 0이면 회색 사체로 남아 있습니다. 예전 저장에는 없습니다. */
   harvests?: number;
   shipwreckUnlocked?: boolean;
+  defeated?: boolean;
   /** 폭탄별 재생까지 남은 초. 0이면 설치되어 있음 */
   bombs: number[];
 }
@@ -155,6 +156,7 @@ export function harvestHelicoprion(save: HelicoprionSave): string | null {
   const reward = HELICOPRION_HARVEST_REWARDS[harvests];
   save.harvests = harvests + 1;
   save.shipwreckUnlocked = true;
+  save.defeated = true;
   if (save.harvests >= HELICOPRION.harvestCount) {
     save.respawn = HELICOPRION.respawnSeconds;
     save.harvests = 0;
@@ -166,6 +168,7 @@ export function isHelicoprionSave(value: unknown): value is HelicoprionSave {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
   const finite = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+  if (v.defeated !== undefined && typeof v.defeated !== 'boolean') return false;
   if (v.shipwreckUnlocked !== undefined && typeof v.shipwreckUnlocked !== 'boolean') return false;
   if (v.harvests !== undefined && !(Number.isInteger(v.harvests) && finite(v.harvests, 0, HELICOPRION.harvestCount - 1))) return false;
   if (v.maxHp !== undefined && v.maxHp !== HELICOPRION.maxHp) return false;

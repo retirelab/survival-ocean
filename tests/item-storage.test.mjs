@@ -6,7 +6,7 @@ import { LOOT_MATERIALS } from '../.test-build/Submarines.js';
 test('보관소는 광석·식물·소재 세 줄이다', () => {
   assert.deepEqual(STORAGE_SECTIONS.map(s => s.title), ['광석', '식물', '소재']);
   const materials = STORAGE_SECTIONS[2].groups.map(g => g.title);
-  assert.deepEqual(materials, ['수룡 소재', '헬리코프리온 소재', '진화한 수룡 소재', 'M-X 3 전리품']);
+  assert.deepEqual(materials, ['수룡 소재', '헬리코프리온 소재', '진화한 수룡 소재', '메갈로돈 소재', 'M-X 3 전리품']);
 });
 
 test('잠수함 재료로 쓰는 보스 전리품은 모두 소재 칸에 있다', () => {

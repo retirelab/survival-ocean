@@ -1,3 +1,4 @@
+import { DEATH_VALLEY_ZONE, RUINED_PASSAGE_ZONE, deathValleyUnlocked, isMegalodonSave, type MegalodonSave } from './Megalodon.js';
 import { WAREHOUSE_ZONE, isGelatonSave, warehouseUnlocked, type GelatonSave } from './Gelaton.js';
 import { isMechadionSave, mechadionUnlocked, type MechadionSave } from './Mechadion.js';
 import { BASE_ENTRANCE_ZONE, baseEntranceUnlocked, isBaseEntranceSave, type BaseEntranceSave } from './BaseEntrance.js';
@@ -10,7 +11,7 @@ import { isCookingSave, type CookingSave } from './Cooking.js';
 
 export const SAVE_KEY = 'survival-ocean.save.v1';
 /** 저장할 수 있는 가장 큰 구역 번호. */
-export const MAX_ZONE_INDEX = WAREHOUSE_ZONE;
+export const MAX_ZONE_INDEX = DEATH_VALLEY_ZONE;
 export const BASE_MAX_LEVEL = 20;
 export const EXPANDED_MAX_LEVEL = 40;
 /** 강화 메뉴 단계(기본~GOLD)와 수룡 구역 번호. 강화 단계는 0~3까지만 존재합니다. */
@@ -36,6 +37,7 @@ export interface SaveGame {
   baseEntrance?: BaseEntranceSave;
   mechadion?: MechadionSave;
   gelaton?: GelatonSave;
+  megalodon?: MegalodonSave;
   /** 수상한 풀에서 수확한 작물(예전 저장에는 없음) */
   crops?: Partial<Record<CropName, number>>;
   /** 수상한 풀 수확 상태(예전 저장에는 없음) */
@@ -84,6 +86,9 @@ export function isSaveGame(value: unknown): value is SaveGame {
   if (value.gelaton !== undefined && !isGelatonSave(value.gelaton)) return false;
   if ((value.zoneIndex === WAREHOUSE_ZONE || (value.gelaton?.phase ?? 'idle') !== 'idle') &&
       !warehouseUnlocked(value.baseEntrance)) return false;
+  if (value.megalodon !== undefined && !isMegalodonSave(value.megalodon)) return false;
+  if ((value.zoneIndex === DEATH_VALLEY_ZONE || value.zoneIndex === RUINED_PASSAGE_ZONE ||
+      (value.megalodon?.phase ?? 'idle') !== 'idle') && !deathValleyUnlocked(value.helicoprion)) return false;
   if (value.abyssDragon !== undefined && !isAbyssDragonSave(value.abyssDragon)) return false;
   if (value.crops !== undefined && !isCropInventory(value.crops)) return false;
   if (value.grasses !== undefined && !isGrassSave(value.grasses)) return false;

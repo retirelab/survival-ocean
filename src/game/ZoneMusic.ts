@@ -14,6 +14,8 @@ export const ZONE_TRACKS = [
   'current_and_stone.mp3', // 11 난파선 내부
   'pressure_and_salt.mp3', // 12 비밀기지 현관문 앞
   'current_and_stone.mp3', // 13 망가진 창고
+  'pressure_at_twelve_fathoms.mp3', // 14 심해에 파괴된 작은 통로
+  'pressure_at_twelve_fathoms.mp3', // 15 죽음의 골짜기
 ] as const;
 
 /** 보스전 동안 구역 곡 대신 재생하는 곡 */
@@ -23,6 +25,7 @@ export const BOSS_TRACKS = {
   baseEntrance: 'base-entrance-battle.mp3',
   mechadion: 'the_sunken_throne.mp3',
   gelaton: 'serrated_mandibles.mp3',
+  megalodon: 'serrated_mandibles.mp3',
   /** 열수분출공층에서 진화한 수룡과 싸우는 동안 */
   abyssDragon: 'the_sunken_throne.mp3',
 } as const;

@@ -15,6 +15,7 @@ export interface HelicoprionHost {
   interruptInput(): void;
   knockPlayer(dx: number, dy: number): void;
   showNotice(message: string): void;
+  recordDefeat?(): void;
   setHarvestButton(visible: boolean): void;
   addLoot(item: string): void;
 }
@@ -823,6 +824,8 @@ export class HelicoprionBoss {
     this.audio.playBossVictory();
     this.host.showNotice(`🦈 헬리코프리온 토벌 성공! 회색 사체 가까이에서 갈무리 버튼을 누르세요. (총 ${H.harvestCount}회)`);
     this.showCorpse();
+    this.state.defeated = true;
+    this.host.recordDefeat?.();
   }
 
   /** 갈무리를 시도합니다. 둥지에 사체가 없으면 false를 돌려 다른 갈무리 대상에 넘깁니다. */

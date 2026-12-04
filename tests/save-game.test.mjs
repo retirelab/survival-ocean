@@ -1,3 +1,4 @@
+import { DEATH_VALLEY_ZONE, RUINED_PASSAGE_ZONE, MEGALODON_MATERIALS, escapedMegalodon, harvestMegalodon, newMegalodon } from '../.test-build/Megalodon.js';
 import { GELATON_LOOT, WAREHOUSE_ZONE, rollAtWall, ROLL_VECTORS } from '../.test-build/Gelaton.js';
 import { BASE_ENTRANCE_ZONE } from '../.test-build/BaseEntrance.js';
 import { test, beforeEach } from 'node:test';
@@ -61,6 +62,29 @@ test('Gelaton Roll turns 90 degrees at every wall and exits corners toward the a
     assert.equal(turned, expected);
     assert.equal(Math.abs(ROLL_VECTORS[heading].x * ROLL_VECTORS[turned].x + ROLL_VECTORS[heading].y * ROLL_VECTORS[turned].y), 0);
   }
+});
+
+test('the new deep-sea route stays locked until Helicoprion is defeated and accepts older kills', () => {
+  const data = { ...sample(), zoneIndex: RUINED_PASSAGE_ZONE, helicoprion: newHelicoprion() };
+  assert.equal(writeSave(data), false);
+  data.helicoprion.hp = 0;
+  assert.equal(writeSave(data), true);
+  data.helicoprion = { ...newHelicoprion(), defeated: true };
+  data.zoneIndex = DEATH_VALLEY_ZONE;
+  data.megalodon = { ...newMegalodon(), phase: 'corpse', hp: 0, harvested: 4 };
+  assert.equal(writeSave(data), true);
+  assert.deepEqual(readSave().data.megalodon, data.megalodon);
+});
+
+test('Megalodon requires four separate escape presses and awards exactly ten materials once', () => {
+  assert.equal(escapedMegalodon(3), false);
+  assert.equal(escapedMegalodon(4), true);
+  const save = { ...newMegalodon(), phase: 'corpse', hp: 0 };
+  const loot = Array.from({ length: 10 }, () => harvestMegalodon(save));
+  const { tooth, scale, meat } = MEGALODON_MATERIALS;
+  assert.deepEqual(loot, [tooth, tooth, tooth, tooth, scale, meat, meat, meat, meat, meat]);
+  assert.equal(save.phase, 'cleared');
+  assert.equal(harvestMegalodon(save), undefined);
 });
 
 test('empty slot is distinct from an unreadable save', () => {
